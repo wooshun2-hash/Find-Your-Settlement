@@ -21,7 +21,7 @@ let eventOpen=false;
 let mapPanel=null;
 
 const number=n=>n.toLocaleString('ko-KR');
-const yearLabel=turn=>years[turn]<0?'기원전 '+number(-years[turn])+'년':number(years[turn])+'년';
+const yearLabel=turn=>years[turn]<0?'기원전 '+(-years[turn])+'년':years[turn]+'년';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const coord=i=>String.fromCharCode(65+cells[i].x)+(cells[i].y+1);
 const icon={M:'⛰️',F:'🌾',H:'🌲',R:'💧',C:'⚓',D:'☀️'};
