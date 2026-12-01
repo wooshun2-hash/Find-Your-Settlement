@@ -31,6 +31,9 @@ export const DEFAULT_TURN_SECONDS=120;
 export const TURN_SECONDS=[60,120,180];
 export const RAIL_TURN=11;
 export const HIGH_SPEED_TURN=19;
+export const PORT_TURN=8;
+export const OIL_TURN=13;
+export const CONTAINER_TURN=15;
 
 const rows=['OOOMMOOOO','OOMMMHHOO','OCFFRRHCC','OCHFRFFCO','OCHHRFDDC','OOCRRFDCO','OOOCCOOOO'];
 export const terrain={M:['산지','▲',1,1],F:['평야','·',2,4],H:['구릉','⌃',1,3],R:['강 유역','≋',5,4],C:['해안','◒',2,3],D:['사막','◌',0,0]};
@@ -78,14 +81,14 @@ export function details(i,t){
  if(t===5){water-=f.river?1:2;if(f.desert||water<=0)shock-=.21}
  if(t>=6&&(f.river||(f.coast&&f.south)))transit+=1;
  if(t>=7&&f.plain)growth+=.07;
- if(t>=8&&f.coast&&f.east)jobs+=1;
+ if(t>=PORT_TURN&&f.coast){jobs+=1;if(f.east)growth+=.035}
  if(t===9&&(f.mountain||(f.hills&&f.north)))shock-=.4;
  if(t>=10&&(f.metal||f.mainRoute))jobs+=2;
  if(t>=RAIL_TURN&&f.mainRoute)transit+=2;
  if(t>=12&&f.plain&&!f.mainRoute)shock-=.11;
- if(t>=13&&f.oil)jobs+=4;
+ if(t>=OIL_TURN&&f.oil)jobs+=4;
  if(t>=14&&f.irrigated){water+=1;growth+=.045}
- if(t>=15&&f.coast){jobs+=2;if(f.east)growth+=.06}
+ if(t>=CONTAINER_TURN&&f.coast){jobs+=2;if(f.east)growth+=.06}
  if(t>=16&&(f.plain||f.hub))transit+=2;
  if(t>=17&&f.hub){jobs+=2;growth+=.045}
  if(t===18&&f.coast)shock-=.58;
@@ -99,7 +102,20 @@ export function details(i,t){
  const baseline=limit((natural-5)*.047+(transit+jobs)*(t>=10?.061:.037)+growth,-.48,.56);
  const rate=limit(baseline+shock,-.48,.56);
  const capacity=235+transit*10+jobs*14+water*8+(t>=7&&f.plain?55:0);
- return {land,icon,climate,water,resource:f.oil?'석유':f.metal?'광물':f.coast?'수산물':landScore>=4?'농경지':'목재',transit,jobs,rate,capacity};
+ const resource=f.oil&&t>=OIL_TURN?'석유':f.metal?'광물':f.coast?'수산물':f.desert?'모래·암석':landScore>=4?'농경지':'목재';
+ return {land,icon,climate,water,resource,transit,jobs,rate,capacity};
+}
+export function settlementStyle(index,turn,count){
+ if(count<=0)return null;
+ const f=features[index];
+ if(turn>=OIL_TURN&&f.oil)return {sprite:5,title:f.coast?'석유 항구':'석유 마을'};
+ if(turn>=PORT_TURN&&f.coast)return turn>=CONTAINER_TURN
+   ?{sprite:6,title:'물류 항구'}:{sprite:7,title:'항구 마을'};
+ if(turn>=16)return {sprite:4,title:count>=150?'현대 도시':'현대 마을'};
+ if(turn>=10&&(f.metal||f.mainRoute))return {sprite:3,title:'산업 마을'};
+ if(turn>=5&&(f.hills||f.mountain))return {sprite:2,title:'산지 마을'};
+ if(turn>=2)return {sprite:1,title:'농경 마을'};
+ return {sprite:0,title:'초기 정착지'};
 }
 export function resolve(pop,allocation,t){
  const base=pop.map((n,i)=>n+allocation[i]);

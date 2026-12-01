@@ -10,7 +10,7 @@ for(const file of ['continent.jpg','playfield.jpg']){
  styles=styles.replace('/'+file,'data:image/jpeg;base64,'+picture);
 }
 let logic=[rules,terrainMask,cartography,app].map(source=>source.replace(/^import .*;[\r]?$/gm,'').replace(/^export /gm,'')).join('\n');
-for(const file of ['world-density.png','korea-density.png']){
+for(const file of ['settlements.png','world-density.png','korea-density.png']){
  const map=(await readFile('public/'+file)).toString('base64');
  logic=logic.replace('/'+file,'data:image/png;base64,'+map);
 }

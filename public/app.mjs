@@ -1,9 +1,10 @@
 
-import {phases,chapters,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,terrain,cells,empty,grant,details,sum,resolve} from '/rules.mjs';
+import {phases,chapters,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,terrain,cells,empty,grant,details,sum,resolve,settlementStyle} from '/rules.mjs';
 import {paintMaps,settlementPoint} from '/cartography.mjs';
 
 const app=document.querySelector('#app');
 const modal=document.querySelector('#modal');
+const roundDialog=document.querySelector('#round-result');
 const statusLabel=document.querySelector('#status');
 const standalone=document.body.hasAttribute('data-practice');
 const roomParam=(new URLSearchParams(location.search).get('room')||'').toUpperCase().replace(/[^A-Z2-9]/g,'').slice(0,6);
@@ -16,7 +17,7 @@ let session=roomParam?readSession(roomParam):null;
 let state=null, allocation=empty(), selected=22, solo=false, pending=false, polling=false;
 let mapMode='terrain', showGrid=false, compare='world', review=ROUND_COUNT-1, reflection='', noticeTimer;
 let clockOffset=0, forceTurn=null;
-let eventOpen=false,eventTimer;
+let eventOpen=false;
 
 const number=n=>n.toLocaleString('ko-KR');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -76,7 +77,8 @@ function board(turn,pop,draft=empty(),interactive=false,title='아르카 대륙'
    const position=point?'style="--settlement-x:'+point[0]+'%;--settlement-y:'+point[1]+'%;"':'';
    const counts=(pop[i]?'<b class="pop '+(point?'map-pin':'')+'" '+position+'>'+number(pop[i])+'</b>':'')
        +(draft[i]?'<b class="planned">+'+draft[i]+'</b>':'');
-   const label=coord(i)+' '+nameAt(i)+', 인구 '+pop[i]+'명'+(draft[i]?', 새로 배치 '+draft[i]+'명':'');
+   const appearance=settlementStyle(i,turn,pop[i]);
+   const label=coord(i)+' '+nameAt(i)+', 인구 '+pop[i]+'명'+(appearance?', '+appearance.title:'')+(draft[i]?', 새로 배치 '+draft[i]+'명':'');
    return interactive
      ?`<button type="button" class="tile ${active?'selected':''}" data-cell="${i}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${active}"><span class="coord" aria-hidden="true">${coord(i)}</span>${counts}</button>`
      :`<div class="tile static" aria-label="${esc(label)}">${counts}</div>`;
@@ -102,15 +104,16 @@ function scale(label,n,symbol){
  return `<div class="factor"><span class="factor-name"><span aria-hidden="true">${symbol}</span> ${label}</span><span class="dots" aria-label="${n} / 5">${Array.from({length:5},(_,i)=>'<i class="'+(i<n?'lit':'')+'"></i>').join('')}</span><strong>${n}<small>/5</small></strong></div>`;
 }
 function inspector(t,pop){
- const d=details(selected,t);
+ const d=details(selected,t-1);
+ const town=settlementStyle(selected,t-1,pop[selected]);
  const remaining=grant(t)-sum(allocation);
  const me=state.players.find(p=>p.id===state.me.id);
  const submitted=me?.ready && allocation.every((n,i)=>n===(state.me.draft?.[i]??0));
- const impact=d.rate>0?'인구 증가 예상':d.rate<0?'인구 유출 예상':'인구 유지 예상';
+ const waiting=state.waitingForConfirm;
  return `<section class="card inspect">
   <div class="site-head"><div class="site-icon color-${cells[selected].kind}" aria-hidden="true">${icon[cells[selected].kind]}</div>
    <div><div class="site-meta">${coord(selected)} · ${d.climate}${nameAt(selected)===d.land?'':' · '+d.land}</div><h2>${nameAt(selected)}</h2></div>
-   <span class="impact ${d.rate<0?'risk':''}">${impact}</span>
+   ${town?'<span class="impact">'+town.title+'</span>':''}
   </div>
   <div class="factors">${scale('물',d.water,'💧')}${scale('교통',d.transit,'↔')}${scale('일자리',d.jobs,'▣')}
      <div class="factor resource"><span class="factor-name">◆ &nbsp;자원</span><strong>${d.resource}</strong></div>
@@ -119,9 +122,9 @@ function inspector(t,pop){
   ${grant(t)?`
     <div class="allocation-top"><div><h3>이주민 배치</h3><p>이 칸에 <strong>${allocation[selected]}명</strong> 배치 · 현재 ${number(pop[selected])}명 정착</p></div><div class="remaining"><strong>${remaining}</strong><small>명 남음</small></div></div>
     <progress value="${sum(allocation)}" max="${grant(t)}" aria-label="배치 진행"></progress>
-    <div class="steppers">${btn('−10','amount:-10','button secondary',allocation[selected]?'':'disabled')}${btn('+10','amount:10','button secondary',remaining?'':'disabled')}${btn('+20','amount:20','button secondary',remaining?'':'disabled')}${btn('전부 배치','all','button secondary',remaining?'':'disabled')}</div>
-  `:'<h3>이번 턴은 인구가 어떻게 달라질까요?</h3><p>지도의 다른 칸을 눌러 전망을 비교해 보세요.</p>'}
-    ${btn(solo?'이번 턴 진행':submitted?'✓ 제출 완료':me?.ready?'수정한 배치 제출':grant(t)?'배치 제출하기':'준비 완료','submit','button primary full',remaining||submitted?'disabled':'')}
+    <div class="steppers">${btn('−10','amount:-10','button secondary',!waiting&&allocation[selected]?'':'disabled')}${btn('+10','amount:10','button secondary',!waiting&&remaining?'':'disabled')}${btn('+20','amount:20','button secondary',!waiting&&remaining?'':'disabled')}${btn('전부 배치','all','button secondary',!waiting&&remaining?'':'disabled')}</div>
+  `:'<h3>이번 턴은 인구가 어떻게 달라질까요?</h3><p>준비를 마치면 어떤 일이 생겼는지 볼 수 있어요.</p>'}
+    ${btn(waiting?'친구들의 확인을 기다리는 중':solo?'확정하고 사건 공개':submitted?'✓ 제출 완료':me?.ready?'수정한 배치 제출':grant(t)?'배치 제출하기':'준비 완료','submit','button primary full',remaining||submitted||waiting?'disabled':'')}
   </div>
  </section>`;
 }
@@ -130,6 +133,7 @@ function timeline(t){
  return '<div class="timeline" aria-label="시대 진행">'+chapters.map((label,i)=>`<div class="era ${i<chapter?'past':i===chapter?'current':''}" ${i===chapter?'aria-current="step"':''}><span>${i<chapter?'✓':i+1}</span><b>${label}</b></div>`).join('')+'</div>';
 }
 function turnClock(){
+ if(state.waitingForConfirm)return `<div class="turn-clock clock-wait"><small>사건 확인</small><strong>${state.confirmed}/${state.players.length}팀</strong></div>`;
  return state.deadline?`<div class="turn-clock"><small>남은 시간</small><time id="turn-clock" aria-label="이번 턴 남은 시간"></time></div>`:'';
 }
 function paintClock(){
@@ -139,26 +143,53 @@ function paintClock(){
  clock.textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
  clock.parentElement.classList.toggle('urgent',seconds<=15);
 }
+function lastEvent(){return state?.lastAdvance?.turn??-1}
+function eventImpact(t,site){
+ const me=state.me;
+ if(!me||!me.lastPlacement)return '';
+ const old=me.history[t-1]??empty();
+ const after=me.history[t]??me.pop;
+ const before=old[site]+me.lastPlacement[site];
+ const local=after[site]-before;
+ const net=sum(after)-sum(old)-sum(me.lastPlacement);
+ const signed=n=>(n>0?'+':'')+number(n)+'명';
+ return `<div class="event-impact"><div><span>배치 뒤 전체 인구 변화</span><strong class="${net<0?'loss':''}">${signed(net)}</strong></div>
+ <div><span>${nameAt(site)} ${number(before)}명에서</span><strong class="${local<0?'loss':''}">${number(after[site])}명</strong></div></div>`;
+}
 function eventCard(t){
- if(!eventOpen)return '';
  const phase=phases[t];
  const i=eventSites[t];
- return `<aside class="event-pop" aria-label="새 사건">
-  <div class="event-pop-top"><span>${t+1}턴 · ${phase[3]}</span>${btn('×','event-close','close','aria-label="사건 카드 닫기"')}</div>
-  <h2><span aria-hidden="true">${phase[4]}</span> ${phase[1]}</h2>
-  <p>${phase[2]}</p>
-  ${state.host?'':btn(nameAt(i)+' 살펴보기','event-site','event-jump')}
- </aside>`;
+ return `<div class="round-category">${t+1}턴 결과 · ${phase[3]}</div>
+  <span class="round-emblem" aria-hidden="true">${phase[4]}</span>
+  <h2 id="round-result-title">${phase[1]}</h2>
+  <p class="round-description">${phase[2]}</p>
+  ${eventImpact(t,i)}
+  <p class="round-error" role="alert"></p>
+  ${btn('확인','event-confirm','button primary full round-confirm')}`;
 }
-function revealEvent(auto){
- clearTimeout(eventTimer);
- eventOpen=true;
- if(auto)eventTimer=setTimeout(()=>{
-  const card=app.querySelector('.event-pop');
-  if(card?.matches(':focus-within, :hover'))return;
-  eventOpen=false;
-  card?.remove();
- },7500);
+function paintEvent(){
+ const t=lastEvent();
+ if(!eventOpen||t<0){
+  if(roundDialog.open)roundDialog.close();
+  return;
+ }
+ if(roundDialog.dataset.turn!==String(t)){
+  roundDialog.innerHTML=eventCard(t);
+  roundDialog.dataset.turn=t;
+ }
+ if(!roundDialog.open){
+  if(modal.open)modal.close();
+  roundDialog.showModal();
+  roundDialog.querySelector('button')?.focus({preventScroll:true});
+ }
+}
+function fullMode(){return Boolean(document.fullscreenElement)||document.documentElement.classList.contains('atlas-max')}
+const fullscreenButton=()=>btn(fullMode()?'전체화면 끄기':'전체화면','fullscreen','hud-fullscreen','aria-pressed="'+fullMode()+'"');
+async function toggleFullscreen(){
+ const root=document.documentElement;
+ if(document.fullscreenElement){await document.exitFullscreen();return}
+ if(root.classList.contains('atlas-max')){root.classList.remove('atlas-max');render();return}
+ try{await root.requestFullscreen()}catch{root.classList.add('atlas-max');render()}
 }
 function gameplay(){
  const t=state.turn;
@@ -167,17 +198,17 @@ function gameplay(){
  const recent=state.me?.history.at(-2);
  const diff=sum(pop)-sum(recent??empty());
  const ready=state.players.filter(p=>p.ready).length;
- return `<div class="playhead"><div>
-   <div class="turn-kicker">${host?'교사 진행 화면':'아르카 대륙 탐험'} <span>·</span> ${t+1} / ${ROUND_COUNT}턴</div><h1>${phases[t][0]}</h1>
- </div><div class="play-stats">${turnClock()}${host?`<span class="headline-stat"><small>제출 완료</small><strong>${ready} / ${state.players.length}<small>팀</small></strong></span>`:`<div class="headline-stat"><small>내 정착 인구</small><strong>${number(sum(pop))}<small>명</small></strong>${t>0?'<span class="difference '+(diff<0?'decline':'')+'">'+(diff>=0?'+':'')+number(diff)+'</span>':''}</div>`}</div></div>
- <div class="event ${phases[t][3]==='자연환경'?'nature':''}"><span class="event-icon" aria-hidden="true">${phases[t][4]}</span><div><strong>${phases[t][1]}</strong><small class="event-kind">${phases[t][3]}</small><span>${phases[t][2]}</span></div>${grant(t)?'<b>새 이주민 '+grant(t)+'명</b>':''}${btn('사건 보기','event-open','event-toggle')}</div>
+ return `<section class="immersion" aria-label="아르카 대륙 게임 화면"><div class="playhead hud-head"><div>
+   <div class="turn-kicker">${host?'교사 진행 화면':'아르카 대륙 탐험'} <span>·</span> ${t+1} / ${ROUND_COUNT}턴</div><h1>${grant(t)?'정착지 선택':'다음 사건 준비'}</h1>
+ </div><div class="play-stats">${turnClock()}${host?`<span class="headline-stat"><small>제출 완료</small><strong>${ready} / ${state.players.length}<small>팀</small></strong></span>`:`<div class="headline-stat"><small>내 정착 인구</small><strong>${number(sum(pop))}<small>명</small></strong>${t>0?'<span class="difference '+(diff<0?'decline':'')+'">'+(diff>=0?'+':'')+number(diff)+'</span>':''}</div>`}${fullscreenButton()}</div></div>
+ <div class="event sealed"><span class="event-icon" aria-hidden="true">🔒</span><div><strong>이번 사건은 비공개</strong><span>턴이 마감되면 결과와 함께 공개돼요.</span></div>${grant(t)?'<b>새 이주민 '+grant(t)+'명</b>':''}${lastEvent()>=0?btn('지난 사건','event-open','event-toggle'):''}</div>
  <div class="play-layout">
-   <div class="game-board">${board(t,pop,allocation,!host)}${eventCard(t)}</div>
+   <div class="game-board">${board(t-1,pop,allocation,!host)}</div>
    <div class="game-side">
-    ${host?`<section class="card host-controls"><h2>턴 진행</h2><p>전원 제출하거나 시간이 끝나면 자동 진행돼요. 지금 턴을 마칠 수도 있어요.</p>${btn(t===ROUND_COUNT-1?'지금 종료하고 결과 보기':'교사 권한으로 턴 넘기기','advance','button primary full')}</section>`:inspector(t,pop)}
+    ${host?`<section class="card host-controls"><h2>턴 진행</h2><p>${state.waitingForConfirm?'학생들이 지난 사건을 확인하고 있어요. 확인이 끝나면 타이머가 시작돼요.':'전원 제출하거나 시간이 끝나면 자동 진행돼요. 지금 턴을 마칠 수도 있어요.'}</p>${state.waitingForConfirm?btn('교사 권한으로 배치 시작','open-planning','button primary full'):btn(t===ROUND_COUNT-1?'지금 종료하고 결과 보기':'교사 권한으로 턴 넘기기','advance','button primary full')}</section>`:inspector(t,pop)}
     ${solo?'':`<section class="card ranking"><h2><span aria-hidden="true">🏆</span> 인구 순위</h2>${rank()}</section>`}
    </div>
- </div>${timeline(t)}`;
+ </div>${timeline(t)}</section>`;
 }
 
 const worldSource='https://worldview.earthdata.nasa.gov/?l=GPW_Population_Density_2020,Coastlines_15m&t=2021-03-09&v=-180,-63,180,83';
@@ -189,7 +220,7 @@ function end(){
  const actual=compare==='world'
   ?`<img class="actual" alt="세계 인구 밀도 지도. 동아시아와 남아시아 등에 인구가 밀집해 있어요." src="/world-density.png"><div class="map-source"><span>2020년 · 색이 진할수록 ㎢당 인구가 많아요.</span><a target="_blank" rel="noopener" href="${esc(worldSource)}">NASA 원본</a></div>`
   :`<img class="actual" alt="한국 인구 밀도 지도. 수도권과 일부 대도시의 인구 밀도가 높아요." src="/korea-density.png"><div class="map-source"><span>2020년 · 색이 진할수록 ㎢당 인구가 많아요.</span><a target="_blank" rel="noopener" href="${korea}">SGIS 원본</a></div>`;
- return `<div class="playhead"><div><div class="turn-kicker">탐험 결과</div><h1>사람들은 어디에 모였을까?</h1></div>${m?'<div class="headline-stat"><small>최종 인구</small><strong>'+number(sum(m.pop))+'<small>명</small></strong></div>':''}</div>
+ return `<div class="playhead"><div><div class="turn-kicker">탐험 결과</div><h1>사람들은 어디에 모였을까?</h1></div><div class="play-stats">${lastEvent()>=0?btn('마지막 사건','event-open','button secondary'):''}${m?'<div class="headline-stat"><small>최종 인구</small><strong>'+number(sum(m.pop))+'<small>명</small></strong></div>':''}${fullMode()?fullscreenButton():''}</div></div>
  ${m?`<div class="result-grid"><div>
    ${board(shown,m.history[shown]??empty(),empty(),false,'내 지도 · '+(last===ROUND_COUNT-1?phases[shown][0]:(shown+1)+'턴'))}
    <label class="card slider">시대별 지도 보기 · ${shown+1}턴<input id="review" type="range" min="0" max="${last}" value="${shown}"></label></div>
@@ -205,6 +236,7 @@ function render(){
  app.innerHTML=!state?intro():state.turn<0?waiting():state.turn>=ROUND_COUNT?end():gameplay();
  paintMaps(app);
  paintClock();
+ paintEvent();
  if(previous?.dataset.cell!==undefined)app.querySelector('[data-cell="'+previous.dataset.cell+'"]')?.focus({preventScroll:true});
  else if(previous?.dataset.do)Array.from(app.querySelectorAll('[data-do]')).find(el=>el.dataset.do===previous.dataset.do&&!el.disabled)?.focus({preventScroll:true});
  else if(previous?.id==='review')app.querySelector('#review')?.focus({preventScroll:true});
@@ -230,7 +262,7 @@ function askCreate(){
  <p class="form-error" id="join-error" role="alert"></p><button class="button primary full" type="submit">방 만들기</button></form>`);
 }
 function guide(){
- dialog('게임 방법', '<ol class="instructions"><li>지도에서 살 곳을 고르고 물, 교통, 일자리를 비교해요.</li><li>이주민을 다 배치하면 제출해요. 이주민이 없는 턴에는 준비 완료를 눌러요.</li><li>전원 제출이나 시간 종료에 맞춰 자동으로 진행돼요. 교사가 직접 넘길 수도 있어요.</li><li>'+ROUND_COUNT+'턴을 마치면 내 지도와 실제 세계·한국 지도를 비교해요.</li></ol>');
+ dialog('게임 방법', '<ol class="instructions"><li>지금 지도에 보이는 물, 교통, 일자리를 보고 살 곳을 정해요.</li><li>이주민을 다 배치하면 제출해요. 이주민이 없는 턴에는 준비 완료를 눌러요.</li><li>전원 제출, 시간 종료 또는 교사 진행으로 턴이 마감되면 사건이 공개돼요. 선택한 지역의 인구와 마을 변화를 확인해요.</li><li>'+ROUND_COUNT+'턴을 마치면 내 지도와 실제 세계·한국 지도를 비교해요.</li></ol>');
 }
 function note(message){
  const el=document.querySelector('#notice');el.textContent=message;
@@ -250,9 +282,8 @@ function apply(next){
  const changed=previous?.turn!==next.turn;
  if(changed){
   allocation=next.me?.draft?.slice()??empty();
-  clearTimeout(eventTimer);
-  eventOpen=false;
-  if(next.turn>=0&&next.turn<ROUND_COUNT)revealEvent(true);
+  eventOpen=Boolean(next.needsConfirm);
+  delete roundDialog.dataset.turn;
   if(forceTurn!==null){
    forceTurn=null;
    if(modal.open)modal.close();
@@ -278,6 +309,16 @@ function enter(data){
 function startSolo(){
  solo=true;session=null;selected=22;mapMode='terrain';showGrid=false;review=ROUND_COUNT-1;reflection='';
  apply({code:'연습',turn:0,host:false,me:{id:1,pop:empty(),history:[]},players:[{id:1,name:'내 탐험대',score:0,ready:false}]});
+}
+async function confirmEvent(){
+ eventOpen=false;
+ if(state.needsConfirm){
+  if(solo)apply({...state,needsConfirm:false});
+  else{
+   try{apply((await api(session.code+'/confirm',{turn:state.turn,eventTurn:lastEvent()})).state)}
+   catch(error){eventOpen=true;roundDialog.querySelector('.round-error').textContent=error.message}
+  }
+ }else render();
 }
 async function advance(force=false){
  const turn=state.turn;
@@ -321,6 +362,17 @@ modal.addEventListener('submit',async event=>{
  }catch(error){feedback.textContent=error.message}finally{pending=false}
 });
 modal.addEventListener('close',()=>{forceTurn=null});
+roundDialog.addEventListener('cancel',event=>{
+ event.preventDefault();
+ if(!state?.needsConfirm){eventOpen=false;paintEvent()}
+});
+document.addEventListener('fullscreenchange',render);
+document.addEventListener('keydown',event=>{
+ const root=document.documentElement;
+ if(event.key==='Escape'&&root.classList.contains('atlas-max')&&!roundDialog.open){
+  root.classList.remove('atlas-max');render();
+ }
+});
 document.addEventListener('click',async event=>{
  const el=event.target.closest('button');
  if(!el||pending)return;
@@ -339,16 +391,12 @@ document.addEventListener('click',async event=>{
    if(state.turn>=0&&state.turn<ROUND_COUNT)dialog('첫 화면으로 돌아갈까요?',btn('계속하기','close','button secondary')+btn('첫 화면으로','leave','button primary'));
    else goHome();
   }else if(action==='leave')goHome();
+  else if(action==='fullscreen')await toggleFullscreen();
   else if(action==='map'){mapMode=arg;render()}
   else if(action==='grid'){showGrid=!showGrid;render()}
-  else if(action==='event-open'){revealEvent(false);render();app.querySelector('.event-pop .close')?.focus({preventScroll:true})}
-  else if(action==='event-close'||action==='event-site'){
-   clearTimeout(eventTimer);eventOpen=false;
-   if(action==='event-site')selected=eventSites[state.turn];
-   render();
-   if(action==='event-site')app.querySelector('[data-cell="'+selected+'"]')?.focus({preventScroll:true});
-   else app.querySelector('[data-do="event-open"]')?.focus({preventScroll:true});
-  }
+  else if(action==='event-open'){eventOpen=true;paintEvent()}
+  else if(action==='event-confirm')await confirmEvent();
+  else if(action==='open-planning')apply((await api(session.code+'/open',{turn:state.turn})).state);
   else if(action==='compare'){compare=arg;render()}
   else if(action==='amount'||action==='all'){
    const left=grant(state.turn)-sum(allocation);
@@ -357,7 +405,7 @@ document.addEventListener('click',async event=>{
   }else if(action==='submit'){
    if(solo){
     const pop=resolve(state.me.pop,allocation,state.turn);
-    apply({...state,turn:state.turn+1,players:[{...state.players[0],score:sum(pop)}],me:{...state.me,pop,history:[...state.me.history,pop]}});
+    apply({...state,turn:state.turn+1,needsConfirm:true,lastAdvance:{turn:state.turn,reason:'all'},players:[{...state.players[0],score:sum(pop)}],me:{...state.me,pop,lastPlacement:allocation.slice(),history:[...state.me.history,pop]}});
    }else{
     const turn=state.turn;
     apply((await api(session.code+'/submit',{turn,allocation})).state);
@@ -369,8 +417,10 @@ document.addEventListener('click',async event=>{
 });
 function goHome(){
  if(modal.open)modal.close();
+ if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+ document.documentElement.classList.remove('atlas-max');
  if(!standalone){location.href='/';return}
- clearTimeout(eventTimer);eventOpen=false;solo=false;state=null;render();window.scrollTo({top:0});
+ eventOpen=false;solo=false;state=null;render();window.scrollTo({top:0});
 }
 async function refresh(){
  if(!session||solo||pending||polling)return;

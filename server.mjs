@@ -9,7 +9,11 @@ function view(room,key){
  const me=room.players.find(p=>p.key===key);
  const host=room.host===key;
  if(!host&&!me)fail('이 방에 먼저 입장해 주세요.',403);
- return {code:room.code,turn:room.turn,host,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,me:me&&{id:me.id,pop:me.pop,draft:me.draft,history:me.history},
+ const revealed=room.revealTurn??-1;
+ const seen=host?room.hostSeenTurn:me.seenTurn;
+ return {code:room.code,turn:room.turn,host,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,needsConfirm:(seen??-1)<revealed,
+  waitingForConfirm:waitingForConfirm(room),confirmed:room.players.filter(p=>(p.seenTurn??-1)>=revealed).length,
+  me:me&&{id:me.id,pop:me.pop,draft:me.draft,history:me.history,lastPlacement:me.lastPlacement},
   players:room.players.map(p=>({id:p.id,name:p.name,score:sum(p.pop),ready:p.draft!==null})).sort((a,b)=>b.score-a.score)};
 }
 function newPlayer(n,name){return {id:n,key:token(),name,pop:empty(),draft:null,history:[]}}
@@ -19,23 +23,31 @@ function readRoom(row){
  for(const player of room.players){
   player.pop=alignPopulation(player.pop);
   player.draft=alignPopulation(player.draft);
+  player.lastPlacement=alignPopulation(player.lastPlacement);
   player.history=player.history.map(alignPopulation);
  }
  return room;
 }
 function active(room){return room.turn>=0&&room.turn<ROUND_COUNT}
+function waitingForConfirm(room){return active(room)&&room.revealTurn!==undefined&&room.deadline===null}
+function startTimer(room,at){room.deadline=at+room.turnSeconds*1000}
 function finishTurn(room,reason,at){
- if(room.turn>=0){
-  const submitted=room.players.filter(p=>p.draft!==null).length;
-  for(const player of room.players){
-   player.pop=resolve(player.pop,player.draft??empty(),room.turn);
-   player.history.push(player.pop);
-   player.draft=null;
-  }
-  room.lastAdvance={turn:room.turn,reason,submitted};
+ if(room.turn<0){
+  room.turn=0;
+  startTimer(room,at);
+  return;
  }
+ const submitted=room.players.filter(p=>p.draft!==null).length;
+ for(const player of room.players){
+  player.lastPlacement=player.draft??empty();
+  player.pop=resolve(player.pop,player.lastPlacement,room.turn);
+  player.history.push(player.pop);
+  player.draft=null;
+ }
+ room.lastAdvance={turn:room.turn,reason,submitted};
+ room.revealTurn=room.turn;
  room.turn++;
- room.deadline=active(room)?at+room.turnSeconds*1000:null;
+ room.deadline=null;
 }
 async function currentRoom(store,code,now,authorize){
  for(let attempt=0;attempt<16;attempt++){
@@ -51,7 +63,7 @@ async function currentRoom(store,code,now,authorize){
    changed=true;
   }
   const at=now();
-  while(active(room)&&room.deadline!==null&&room.deadline<=at){
+  if(active(room)&&room.deadline!==null&&room.deadline<=at){
    finishTurn(room,'timeout',room.deadline);
    changed=true;
   }
@@ -80,7 +92,7 @@ export function handler(store,now=Date.now){
     }
     fail('방을 만들 수 없어요. 잠시 뒤 다시 시도해 주세요.',503);
    }
-   const match=url.pathname.match(/^\/api\/([A-Z2-9]{6})(?:\/(join|submit|advance))?$/);
+   const match=url.pathname.match(/^\/api\/([A-Z2-9]{6})(?:\/(join|submit|advance|confirm|open))?$/);
    if(!match)bad();
    const [,code,action]=match;
    if(!action&&request.method==='GET'){
@@ -108,14 +120,25 @@ export function handler(store,now=Date.now){
      const current=view(room,key);
      if(room.turn!==body.turn)fail('이미 턴이 바뀌었어요. 화면을 확인해 주세요.',409);
      const at=now();
-     if(active(room)&&room.deadline<=at)continue;
-     if(action==='submit'){
+     if(active(room)&&room.deadline!==null&&room.deadline<=at)continue;
+     if(action==='confirm'){
+      if(!Number.isInteger(body.eventTurn)||body.eventTurn!==room.revealTurn)fail('새로운 사건이 열렸어요.',409);
+      if(current.host)room.hostSeenTurn=body.eventTurn;
+      else room.players.find(p=>p.key===key).seenTurn=body.eventTurn;
+      if(waitingForConfirm(room)&&room.players.every(p=>(p.seenTurn??-1)>=room.revealTurn))startTimer(room,at);
+     }else if(action==='open'){
+      if(!current.host)fail('교사만 다음 턴을 열 수 있어요.',403);
+      if(current.needsConfirm||!waitingForConfirm(room))fail('사건을 확인한 뒤 다음 턴을 열 수 있어요.',409);
+      startTimer(room,at);
+     }else if(action==='submit'){
       if(!current.me)fail('학생만 배치할 수 있어요.',403);
+      if(current.needsConfirm||waitingForConfirm(room))fail('사건 확인이 끝난 뒤에 배치할 수 있어요.',409);
       if(!active(room)||!allocationOkay(body.allocation,room.turn))fail('이주민을 모두 배치해 주세요.');
       room.players.find(p=>p.key===key).draft=body.allocation;
       if(room.players.every(p=>p.draft!==null))finishTurn(room,'all',at);
      }else{
       if(!current.host)fail('교사만 턴을 진행할 수 있어요.',403);
+      if(current.needsConfirm||waitingForConfirm(room))fail('사건을 확인한 뒤 진행할 수 있어요.',409);
       if(!room.players.length||room.turn>=ROUND_COUNT)fail('진행할 수 없는 상태예요.');
       finishTurn(room,'teacher',at);
      }
