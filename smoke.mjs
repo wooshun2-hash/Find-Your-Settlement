@@ -1,7 +1,7 @@
 
 import assert from 'node:assert/strict';
 import {handler} from './dist/server/index.js';
-import {empty,grant,ROUND_COUNT,details,settlementStyle} from './rules.mjs';
+import {empty,grant,ROUND_COUNT,details,settlementStyle,years,turnEvents,HARBOR_TURN,SEA_LEVEL_TURN,cells,isLowCoast,resolve,sum} from './rules.mjs';
 
 let clock=1_800_000_000_000;
 const rows=new Map();
@@ -91,6 +91,20 @@ assert.equal(settlementStyle(25,15,100).sprite,6);
 assert.equal(settlementStyle(42,13,100).sprite,5);
 assert.equal(settlementStyle(44,13,100).title,'석유 항구');
 assert.equal(settlementStyle(22,18,200).title,'현대 도시');
+assert.equal(years.length,ROUND_COUNT);
+assert(years.every((year,i)=>i===0||year>years[i-1]));
+assert(years.every((_,turn)=>[2,3].includes(turnEvents(turn).length)));
+for(const [i,cell] of cells.entries()){
+ if(!isLowCoast(i))continue;
+ assert.equal(cell.kind,'C');
+ assert(details(i,HARBOR_TURN).rate>details(i,HARBOR_TURN-1).rate);
+ assert(details(i,SEA_LEVEL_TURN).rate<0);
+ const coastalOnly=empty();
+ coastalOnly[i]=100;
+ const migrated=resolve(coastalOnly,empty(),SEA_LEVEL_TURN);
+ assert(migrated[i]<coastalOnly[i]&&sum(migrated)===sum(coastalOnly));
+ assert(migrated.some((pop,index)=>pop>0&&cells[index].kind!=='C'&&cells[index].kind!=='O'));
+}
 
 const back=await call('create',{turnSeconds:180},null,201);
 await call(back.state.code+'/join',{name:'돌아온 탐험대'});

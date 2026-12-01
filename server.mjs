@@ -110,9 +110,9 @@ export function handler(store,now=Date.now){
     if(action==='join'){
      if(room.turn!==-1)fail('이미 시작한 방이에요. 이전에 입장한 기기에서 다시 열어 주세요.',409);
      const name=typeof body.name==='string'?body.name.trim():'';
-     if(!name||name.length>14||/[<>\x00-\x1f]/.test(name))fail('별명을 1~14자로 입력해 주세요.');
+     if(!name||name.length>14||/[<>\x00-\x1f]/.test(name))fail('나라 이름을 1~14자로 입력해 주세요.');
      if(room.players.length>=40)fail('이 방은 40명까지 입장할 수 있어요.');
-     if(room.players.some(p=>p.name===name))fail('이미 사용 중인 별명이에요.');
+     if(room.players.some(p=>p.name===name))fail('이미 사용 중인 나라 이름이에요.');
      const player=newPlayer(room.players.length+1,name);
      room.players.push(player);
      session=player.key;

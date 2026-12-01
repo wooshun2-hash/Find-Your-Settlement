@@ -1,5 +1,5 @@
 
-import {phases,chapters,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,terrain,cells,empty,grant,details,sum,resolve,roadDevelopment,settlementStyle} from '/rules.mjs';
+import {phases,chapters,years,turnEvents,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,cells,empty,grant,details,sum,resolve,roadDevelopment,settlementStyle,isLowCoast} from '/rules.mjs';
 import {hasHarbor,paintMaps,settlementPoint} from '/cartography.mjs';
 
 const app=document.querySelector('#app');
@@ -15,12 +15,13 @@ function readSession(code){
 
 let session=roomParam?readSession(roomParam):null;
 let state=null, allocation=empty(), selected=22, solo=false, pending=false, polling=false;
-let mapMode='terrain', showGrid=false, compare='world', review=ROUND_COUNT-1, reflection='', noticeTimer;
+let mapMode='terrain', showGrid=false, review=ROUND_COUNT-1, reflection='', noticeTimer;
 let clockOffset=0, forceTurn=null;
 let eventOpen=false;
 let mapPanel=null;
 
 const number=n=>n.toLocaleString('ko-KR');
+const yearLabel=turn=>years[turn]<0?'기원전 '+number(-years[turn])+'년':number(years[turn])+'년';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const coord=i=>String.fromCharCode(65+cells[i].x)+(cells[i].y+1);
 const icon={M:'⛰️',F:'🌾',H:'🌲',R:'💧',C:'⚓',D:'☀️'};
@@ -46,7 +47,7 @@ function intro(){
  <section class="intro-steps" aria-label="게임 진행">
   <article><span class="step-icon mint" aria-hidden="true">🧭</span><div><h2>살 곳 고르기</h2><p>지형과 물을 살펴 이주민을 배치해요.</p></div></article>
   <article><span class="step-icon peach" aria-hidden="true">⛵</span><div><h2>시대의 변화 보기</h2><p>${ROUND_COUNT}턴 동안 일어난 사건이 마을의 인구를 바꿔요.</p></div></article>
-  <article><span class="step-icon blue" aria-hidden="true">🌏</span><div><h2>실제 지도와 비교하기</h2><p>세계와 한국의 인구 분포를 살펴봐요.</p></div></article>
+  <article><span class="step-icon blue" aria-hidden="true">🌏</span><div><h2>실제 지도와 비교하기</h2><p>세계 인구 분포를 살펴봐요.</p></div></article>
  </section>`;
 }
 function rank(){
@@ -56,6 +57,16 @@ function rank(){
  <span class="r-name">${esc(p.name)}${state.me?.id===p.id?' <small>나</small>':''}</span>
  ${state.turn>=0&&state.turn<phases.length?'<small class="ready '+(p.ready?'ok':'')+'">'+(p.ready?'제출 완료':'탐험 중')+'</small>':''}
  <strong>${number(p.score)}<small>명</small></strong></li>`).join('')+'</ol>';
+}
+function liveRanking(){
+ const max=5;
+ const row=(player,i,extra='')=>`<li value="${i+1}" class="${extra} ${state.me?.id===player.id?'own':''}">
+  <span class="live-place">${i+1}</span><span class="live-name" title="${esc(player.name)}">${esc(player.name)}</span><strong>${number(player.score)}</strong></li>`;
+ const mine=state.players.findIndex(player=>player.id===state.me?.id);
+ return `<aside class="live-ranking" aria-label="실시간 인구 순위">
+  ${btn('실시간 순위','panel:rank','live-ranking-title','aria-expanded="'+(mapPanel==='rank')+'"')}
+  <ol>${state.players.slice(0,max).map((player,i)=>row(player,i)).join('')}${mine>=3?row(state.players[mine],mine,mine>=max?'live-me-extra':'live-me-small'):''}</ol>
+ </aside>`;
 }
 function waiting(){
  return `<div class="waiting">
@@ -127,7 +138,8 @@ function inspector(t,pop){
    ${panelClose()}
   </div>
   ${town?`<div class="town-preview town-${town.tone}"><span aria-hidden="true" class="town-art" style="--sprite-x:${town.sprite%4/3*100}%;--sprite-y:${Math.floor(town.sprite/4)*100}%"></span><div><strong>${town.title}</strong><span>정착 인구 ${number(pop[selected])}명</span></div></div>`:''}
-  ${t-1>=HARBOR_TURN&&hasHarbor(selected)?`<div class="site-facility"><span aria-hidden="true">⚓</span> ${t-1>=CONTAINER_TURN?'컨테이너 항만':'항구'} 운영 중</div>`:''}
+  ${t-1>=HARBOR_TURN&&hasHarbor(selected)?`<div class="site-facility"><span aria-hidden="true">⚓</span> ${t-1>=CONTAINER_TURN?'컨테이너 항만':'항구'} 운영 중
+   ${isLowCoast(selected)?`<span class="${t-1>=COASTAL_RISK_TURN?'risk-high':''}">${t-1>=COASTAL_RISK_TURN?'만조 침수 위험':'저지대 해안'}</span>`:''}</div>`:''}
   <div class="factors">${scale('물',d.water,'💧')}${scale('교통',d.transit,'↔')}${scale('일자리',d.jobs,'▣')}
      <div class="factor resource"><span class="factor-name">◆ &nbsp;자원</span><strong>${d.resource}</strong></div>
   </div>
@@ -175,24 +187,20 @@ function eventImpact(t,site){
  const local=after[site]-before;
  const net=sum(after)-sum(old)-sum(me.lastPlacement);
  const signed=n=>(n>0?'+':'')+number(n)+'명';
+ const coastalBefore=cells.reduce((total,cell,i)=>total+(isLowCoast(i)?old[i]+me.lastPlacement[i]:0),0);
+ const coastalAfter=cells.reduce((total,cell,i)=>total+(isLowCoast(i)?after[i]:0),0);
  return `<div class="event-impact"><div><span>배치 뒤 전체 인구 변화</span><strong class="${net<0?'loss':''}">${signed(net)}</strong></div>
+ ${t===SEA_LEVEL_TURN&&coastalBefore?`<div><span>저지대 해안 인구 ${number(coastalBefore)}명에서</span><strong class="${coastalAfter<coastalBefore?'loss':''}">${number(coastalAfter)}명</strong></div>`:''}
  <div><span>${nameAt(site)} ${number(before)}명에서</span><strong class="${local<0?'loss':''}">${number(after[site])}명</strong></div></div>`;
 }
 function eventCard(t){
- const phase=phases[t];
- const i=eventSites[t];
- const road=roadDevelopment(t);
- const updates=[
-  road?.turn===t?`지도에서 새 도로를 확인해 보세요. (${road.label})`:'',
-  t===HARBOR_TURN?'여러 해안에 항구와 항로가 열렸어요. 첫 배가 출항해요.':'',
-  t===RAIL_TURN?'기차가 기존 길과 다른 선로 위를 달려요.':''
- ].filter(Boolean);
- return `<div class="round-category">${t+1}턴 결과 · ${phase[3]}</div>
-  <span class="round-emblem" aria-hidden="true">${phase[4]}</span>
-  <h2 id="round-result-title">${phase[1]}</h2>
-  <p class="round-description">${phase[2]}</p>
-  ${updates.length?`<p class="round-map-update">${updates.join(' ')}</p>`:''}
-  ${eventImpact(t,i)}
+ const events=turnEvents(t);
+ return `<div class="round-category">${t+1}턴 · ${yearLabel(t)}${t>=20?' · 미래 시나리오':''}</div>
+  <h2 id="round-result-title">${phases[t][0]}</h2>
+  <ol class="round-events" aria-label="이번 턴의 사건">${events.map(({title,icon,description})=>`<li>
+   <span class="round-event-icon" aria-hidden="true">${icon}</span><div><h3>${title}</h3><p>${description}</p></div>
+  </li>`).join('')}</ol>
+  ${eventImpact(t,eventSites[t])}
   <p class="round-error" role="alert"></p>
   ${btn('확인','event-confirm','button primary full round-confirm')}`;
 }
@@ -248,23 +256,24 @@ function gameplay(){
  const recent=state.me?.history.at(-2);
  const diff=sum(pop)-sum(recent??empty());
  const ready=state.players.filter(p=>p.ready).length;
+ const country=state.players.find(player=>player.id===state.me?.id)?.name;
  const stats=host
   ?`<span class="headline-stat"><small>제출 완료</small><strong>${ready}/${state.players.length}<small>팀</small></strong></span>`
-  :`<div class="headline-stat"><small>내 정착 인구</small><strong>${number(sum(pop))}<small>명</small></strong>${t>0?'<span class="difference '+(diff<0?'decline':'')+'">'+(diff>=0?'+':'')+number(diff)+'</span>':''}</div>`;
+  :`<div class="headline-stat" role="group" aria-label="정착 인구"><small class="stat-country" title="${esc(country??'내 나라')}">${esc(country??'내 나라')}</small><strong>${number(sum(pop))}<small>명</small></strong>${t>0?'<span class="difference '+(diff<0?'decline':'')+'">'+(diff>=0?'+':'')+number(diff)+'</span>':''}</div>`;
  return `<section class="immersion" aria-label="아르카 대륙 게임 화면"><div class="map-workspace">
   <div class="map-viewport">${mapSurface(t-1,pop,allocation,!host)}</div>
   <header class="map-head">
-   <div class="map-title"><div class="turn-kicker">${host?'교사 · ':''}${t+1} / ${ROUND_COUNT}턴</div><h1>아르카 대륙</h1></div>
+   <div class="map-title"><div class="turn-kicker"><span>${t+1} / ${ROUND_COUNT}턴</span><span class="map-year" title="아르카 대륙의 가상 연대">${yearLabel(t)}</span></div><h1>아르카 대륙</h1></div>
    <div class="play-stats">${turnClock()}${stats}${fullscreenButton()}</div>
   </header>
   <div class="map-tools">${mapControls(!host)}</div>
+  ${solo?'':liveRanking()}
   ${mapPanel?mapWindow(t,pop):''}
   <footer class="map-dock">
-   <div class="map-turn"><span>${grant(t)?'새 이주민 '+grant(t)+'명':'인구 변화 관찰'}</span><small>턴 마감 후 사건 공개</small></div>
+   <div class="map-turn"><span>${grant(t)?'새 이주민 '+grant(t)+'명':'인구 변화 관찰'}</span><small>턴 마감 후 사건 ${turnEvents(t).length}개 공개</small></div>
    <div class="map-actions">
     ${mapPanelButton(host?'턴 진행':'지역·배치',host?'host':'inspect')}
     ${lastEvent()>=0?btn('지난 사건','event-open','map-action'):''}
-    ${solo?'':mapPanelButton('인구 순위','rank')}
     ${mapPanelButton('지도 정보','legend')}
     ${mapPanelButton('메뉴','menu')}
    </div>
@@ -283,32 +292,70 @@ function mapWindow(t,pop){
   legend:()=>`<div class="map-key">${legend(t-1)}</div>${timeline(t)}`,
   menu:()=>`<div class="map-menu-actions">${btn('게임 방법','guide','map-action')}${btn('첫 화면으로','home','map-action')}</div>`
  };
- const west=mapPanel==='inspect'&&cells[selected].x>=5;
- return `<aside class="map-window ${west?'map-window-west':''}" aria-labelledby="map-panel-title">${mapPanel==='inspect'
+ return `<aside class="map-window ${mapPanel==='inspect'?'tile-window':''}" ${mapPanel==='inspect'?'data-anchor="'+selected+'"':''} aria-labelledby="map-panel-title">${mapPanel==='inspect'
   ?inspector(t,pop)
   :`<section class="card map-window-body"><header><h2 id="map-panel-title">${title}</h2>${panelClose()}</header>${content[mapPanel]()}</section>`}</aside>`;
 }
+function positionInspector(){
+ const panel=app.querySelector('.tile-window');
+ if(!panel)return;
+ const workspace=panel.parentElement;
+ const tile=workspace.querySelector('[data-cell="'+panel.dataset.anchor+'"]').getBoundingClientRect();
+ const bounds=workspace.getBoundingClientRect();
+ const head=workspace.querySelector('.map-head').getBoundingClientRect();
+ const tools=workspace.querySelector('.map-tools').getBoundingClientRect();
+ const dock=workspace.querySelector('.map-dock').getBoundingClientRect();
+ const ranking=workspace.querySelector('.live-ranking')?.getBoundingClientRect();
+ const gap=9, left=bounds.left+gap, right=bounds.right-gap;
+ const top=Math.max(head.bottom,innerWidth<=680?tools.bottom:bounds.top)+gap;
+ const bottom=dock.top-gap;
+ const width=panel.offsetWidth;
+ const height=panel.firstElementChild.scrollHeight+2;
+ const availableHeight=Math.max(48,bottom-top);
+ const clamp=(value,min,max)=>Math.min(Math.max(value,min),Math.max(min,max));
+ const centeredX=clamp(tile.left+(tile.width-width)/2,left,right-width);
+ const below=Math.max(0,bottom-tile.bottom-gap), above=Math.max(0,tile.top-gap-top);
+ const desiredY=tile.top+(tile.height-Math.min(height,availableHeight))/2;
+ const sideY=clamp(desiredY,top,bottom-Math.min(height,availableHeight));
+ const candidates=[];
+ for(const x of [tile.right+gap,tile.left-gap-width]){
+  if(x>=left&&x+width<=right)candidates.push({x,y:sideY,room:availableHeight,vertical:false});
+ }
+ for(const [room,y] of [[below,tile.bottom+gap],[above,tile.top-gap-Math.min(above,height)]]){
+  if(room>=110)candidates.push({x:centeredX,y,room,vertical:true});
+ }
+ function placementCost({x,y,room,vertical}){
+  const visible=Math.min(room,height);
+  const coveredControls=[ranking,tools].filter(box=>box&&x<box.right&&x+width>box.left&&y<box.bottom&&y+visible>box.top).length;
+  return (height-visible)*3+coveredControls*100+(vertical?5:Math.abs(y-desiredY)*.25);
+ }
+ const best=candidates.sort((a,b)=>placementCost(a)-placementCost(b))[0]
+  ??{x:centeredX,y:clamp(tile.bottom+gap,top,bottom-Math.min(height,availableHeight)),room:availableHeight};
+ panel.style.left=(best.x-bounds.left)+'px';
+ panel.style.top=(best.y-bounds.top)+'px';
+ panel.style.maxHeight=best.room+'px';
+}
 
 const worldSource='https://worldview.earthdata.nasa.gov/?l=GPW_Population_Density_2020,Coastlines_15m&t=2021-03-09&v=-180,-63,180,83';
-const korea='https://sgis.mods.go.kr/upload/edu/sgis_edu_teach.pdf#page=29';
 function end(){
  const m=state.me;
  const last=m?m.history.length-1:0;
  const shown=Math.min(review,last);
- const actual=compare==='world'
-  ?`<img class="actual" alt="세계 인구 밀도 지도. 동아시아와 남아시아 등에 인구가 밀집해 있어요." src="/world-density.png"><div class="map-source"><span>2020년 · 색이 진할수록 ㎢당 인구가 많아요.</span><a target="_blank" rel="noopener" href="${esc(worldSource)}">NASA 원본</a></div>`
-  :`<img class="actual" alt="한국 인구 밀도 지도. 수도권과 일부 대도시의 인구 밀도가 높아요." src="/korea-density.png"><div class="map-source"><span>2020년 · 색이 진할수록 ㎢당 인구가 많아요.</span><a target="_blank" rel="noopener" href="${korea}">SGIS 원본</a></div>`;
- return `<div class="playhead"><div><div class="turn-kicker">탐험 결과</div><h1>사람들은 어디에 모였을까?</h1></div><div class="play-stats">${lastEvent()>=0?btn('마지막 사건','event-open','button secondary'):''}${m?'<div class="headline-stat"><small>최종 인구</small><strong>'+number(sum(m.pop))+'<small>명</small></strong></div>':''}${fullMode()?fullscreenButton():''}</div></div>
+ const country=state.players.find(player=>player.id===m?.id)?.name;
+ return `<div class="playhead"><div><div class="turn-kicker">탐험 결과${country?' · '+esc(country):''}</div><h1>사람들은 어디에 모였을까?</h1></div><div class="play-stats">${lastEvent()>=0?btn('마지막 사건','event-open','button secondary'):''}${m?'<div class="headline-stat"><small>최종 인구</small><strong>'+number(sum(m.pop))+'<small>명</small></strong></div>':''}${fullMode()?fullscreenButton():''}</div></div>
  ${m?`<div class="result-grid"><div>
-   ${board(shown,m.history[shown]??empty(),empty(),false,'내 지도 · '+(last===ROUND_COUNT-1?phases[shown][0]:(shown+1)+'턴'))}
-   <label class="card slider">시대별 지도 보기 · ${shown+1}턴<input id="review" type="range" min="0" max="${last}" value="${shown}"></label></div>
-   <section class="card real-map"><div class="board-top"><h2>실제 인구 밀도</h2><div class="segment">
-   ${btn('세계','compare:world',compare==='world'?'tab on':'tab','aria-pressed="'+(compare==='world')+'"')}${btn('대한민국','compare:korea',compare==='korea'?'tab on':'tab','aria-pressed="'+(compare==='korea')+'"')}</div></div>${actual}</section>
+   ${board(shown,m.history[shown]??empty(),empty(),false,'내 지도 · '+yearLabel(shown))}
+   <label class="card slider">시대별 지도 보기 · ${shown+1}턴 · ${phases[shown][0]}<input id="review" type="range" min="0" max="${last}" value="${shown}"></label></div>
+   <section class="card real-map"><div class="board-top"><h2>세계 인구 밀도</h2></div>
+   <img class="actual" alt="세계 인구 밀도 지도. 동아시아와 남아시아 등에 인구가 밀집해 있어요." src="/world-density.png" width="1260" height="507">
+   <div class="map-source"><span>2020년 · 색이 진할수록 ㎢당 인구가 많아요.</span><a target="_blank" rel="noopener" href="${esc(worldSource)}">NASA 원본</a></div></section>
  </div><section class="card reflection"><h2>탐험 기록</h2><label class="field">처음과 마지막에 사람이 모인 곳은 어떻게 달랐나요? 실제 지도에서도 비슷한 곳을 찾아 이유를 적어 보세요.<textarea id="reflection" rows="3" placeholder="처음에는 …에, 마지막에는 …에 사람이 많이 살았어요.">${esc(reflection)}</textarea></label></section>`:''}
  ${solo?'':'<section class="card ranking"><h2>최종 인구 순위</h2>'+rank()+'</section>'}`;
 }
 function render(){
  const previous=document.activeElement;
+ const oldPanel=app.querySelector('.tile-window');
+ const oldPanelScroll=oldPanel?.scrollTop??0;
  statusLabel.textContent=solo?'혼자 연습 중':state?'교실 '+state.code:'6학년 사회';
  const screen=!state?'home':state.turn<0?'lobby':state.turn>=ROUND_COUNT?'result':'play';
  const wasPlaying=app.dataset.screen==='play';
@@ -319,6 +366,9 @@ function render(){
  app.dataset.screen=screen;
  app.innerHTML=!state?intro():state.turn<0?waiting():state.turn>=ROUND_COUNT?end():gameplay();
  if(screen==='play')app.querySelector('#game-overlays').append(modal,roundDialog);
+ positionInspector();
+ const newPanel=app.querySelector('.tile-window');
+ if(newPanel&&oldPanel?.dataset.anchor===newPanel.dataset.anchor)newPanel.scrollTop=oldPanelScroll;
  paintMaps(app);
  paintClock();
  paintEvent();
@@ -338,12 +388,25 @@ function dialog(title,body){
  modal.setAttribute('aria-labelledby','dialog-title');
  if(!modal.open)openDialog(modal);
 }
-function askJoin(){
- dialog('교실 방 입장',`<form id="join" class="join-form">
- <label class="field">방 코드<input name="room" value="${roomParam}" maxlength="6" required autocapitalize="characters" autocomplete="off" placeholder="6자리 코드"></label>
- <label class="field">별명<input name="name" maxlength="14" required autocomplete="off" placeholder="예: 강가 탐험대"></label>
- <p class="form-error" id="join-error" role="alert"></p><button class="button primary full" type="submit">입장하기</button></form>`);
- if(roomParam)modal.querySelector('[name="name"]')?.focus();
+function playerRules(){
+ return `<ol class="instructions">
+  <li><strong>살 곳 고르기</strong> · 지도를 눌러 물과 지형 같은 자연환경, 교통과 일자리 같은 인문환경을 비교하세요.</li>
+  <li><strong>이주민 보내기</strong> · 첫 턴의 100명을 원하는 타일에 나눠 배치한 뒤 제출하세요. 이주민이 없는 턴에는 준비 완료를 누르세요.</li>
+  <li><strong>시대 변화 살피기</strong> · 매 턴이 끝나면 사건 2~3개가 공개돼요. 사건에 따라 일자리와 교통이 달라지고, 주민이 늘거나 다른 지역으로 옮겨요.</li>
+  <li><strong>우리 나라 키우기</strong> · 24턴이 끝났을 때 아르카 대륙에 정착한 인구가 가장 많은 나라가 1위예요.</li>
+ </ol>`;
+}
+function askPlayer(practice=false){
+ dialog('새 대륙으로, 왕이시여',`<div class="player-brief">
+  <p><strong>당신은 한 나라의 왕입니다.</strong> 최근 바다 건너 아르카 대륙이 발견됐어요. 여러 나라가 앞다투어 새 정착지를 세우려 합니다. 우리 나라 국민을 어디로 이주시킬지 결정하세요.</p>
+ </div>
+ <form id="${practice?'start-solo':'join'}" class="join-form">
+  ${practice?'':`<label class="field">방 코드<input name="room" value="${roomParam}" maxlength="6" required autocapitalize="characters" autocomplete="off" placeholder="6자리 코드"></label>`}
+  <label class="field">우리 나라 이름은<input name="name" maxlength="14" required autocomplete="off" placeholder="예: 푸른강 왕국"></label>
+  <section class="player-rules"><h3>게임 방법</h3>${playerRules()}</section>
+  <p class="form-error" id="join-error" role="alert"></p><button class="button primary full" type="submit">${practice?'개척 시작':'교실 방 입장'}</button>
+ </form>`);
+ modal.querySelector(practice||roomParam?'[name="name"]':'[name="room"]')?.focus();
 }
 function askCreate(){
  dialog('교실 방 열기',`<form id="create-room" class="join-form">
@@ -354,7 +417,7 @@ function askCreate(){
  <p class="form-error" id="join-error" role="alert"></p><button class="button primary full" type="submit">방 만들기</button></form>`);
 }
 function guide(){
- dialog('게임 방법', '<ol class="instructions"><li>지도에서 땅을 누르면 물, 교통, 일자리와 배치 버튼이 열려요.</li><li>이주민을 다 배치하면 지도 아래에서 제출해요. 이주민이 없는 턴에는 준비 완료를 눌러요.</li><li>턴이 끝나면 사건이 공개돼요. 도로, 철도, 항구와 건물이 바뀌는 모습을 살펴보세요.</li><li>'+ROUND_COUNT+'턴을 마치면 내 지도와 실제 세계·한국 지도를 비교해요.</li></ol>');
+ dialog('게임 방법',playerRules()+'<p>교실에서는 모든 나라가 제출하거나 제한 시간이 끝나면 턴이 넘어가요.</p>');
 }
 function note(message){
  const el=document.querySelector('#notice');el.textContent=message;
@@ -398,9 +461,9 @@ function enter(data){
  if(modal.open)modal.close();
  apply(data.state);
 }
-function startSolo(){
+function startSolo(name){
  solo=true;session=null;selected=22;mapMode='terrain';mapPanel=null;showGrid=false;review=ROUND_COUNT-1;reflection='';
- apply({code:'연습',turn:0,host:false,me:{id:1,pop:empty(),history:[]},players:[{id:1,name:'내 탐험대',score:0,ready:false}]});
+ apply({code:'연습',turn:0,host:false,me:{id:1,pop:empty(),history:[]},players:[{id:1,name,score:0,ready:false}]});
 }
 async function confirmEvent(){
  eventOpen=false;
@@ -438,7 +501,7 @@ app.addEventListener('change',event=>{
  if(event.target.id==='review'){review=Number(event.target.value);render()}
 });
 modal.addEventListener('submit',async event=>{
- if(!['join','create-room'].includes(event.target.id))return;
+ if(!['join','create-room','start-solo'].includes(event.target.id))return;
  event.preventDefault();
  if(pending)return;
  pending=true;
@@ -448,9 +511,17 @@ modal.addEventListener('submit',async event=>{
    enter(await api('create',{turnSeconds:Number(data.get('turnSeconds'))},null));
    return;
   }
+  const name=String(data.get('name')).trim();
+  if(!name||name.length>14||/[<>]/.test(name))throw new Error('나라 이름을 1~14자로 입력해 주세요.');
+  if(form.id==='start-solo'){
+   modal.close();
+   startSolo(name);
+   await enterFullscreen();
+   return;
+  }
   const code=String(data.get('room')).trim().toUpperCase();
   if(!/^[A-Z2-9]{6}$/.test(code))throw new Error('6자리 방 코드를 확인해 주세요.');
-  enter(await api(code+'/join',{name:data.get('name')},null));
+  enter(await api(code+'/join',{name},null));
  }catch(error){feedback.textContent=error.message}finally{pending=false}
 });
 modal.addEventListener('close',()=>{
@@ -468,6 +539,7 @@ roundDialog.addEventListener('cancel',event=>{
  if(!state?.needsConfirm){eventOpen=false;paintEvent()}
 });
 document.addEventListener('fullscreenchange',render);
+new ResizeObserver(positionInspector).observe(app);
 function focusMapPanel(){
  const selector=mapPanel?'.map-window .map-close':'.map-action[data-do^="panel:"]';
  app.querySelector(selector)?.focus({preventScroll:true});
@@ -505,9 +577,9 @@ document.addEventListener('click',async event=>{
  if(!action)return;
  pending=true;
  try{
-  if(action==='solo'){startSolo();await enterFullscreen()}
+  if(action==='solo')askPlayer(true);
   else if(action==='guide')guide();
-  else if(action==='join')askJoin();
+  else if(action==='join')askPlayer();
   else if(action==='close')modal.close();
   else if(action==='create')askCreate();
   else if(action==='copy')await copyInvite();
@@ -526,7 +598,6 @@ document.addEventListener('click',async event=>{
   else if(action==='event-open'){eventOpen=true;paintEvent()}
   else if(action==='event-confirm')await confirmEvent();
   else if(action==='open-planning')apply((await api(session.code+'/open',{turn:state.turn})).state);
-  else if(action==='compare'){compare=arg;render()}
   else if(action==='amount'||action==='all'){
    const left=grant(state.turn)-sum(allocation);
    const change=action==='all'?left:Number(arg);
@@ -563,7 +634,7 @@ async function refresh(){
 }
 render();
 if(!standalone){
- if(roomParam&&!session)askJoin();
+ if(roomParam&&!session)askPlayer();
  await refresh();
  setInterval(refresh,1500);
  setInterval(paintClock,250);

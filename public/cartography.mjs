@@ -1,5 +1,5 @@
 
-import {cells,RAIL_TURN,HIGH_SPEED_TURN,HARBOR_TURN,CONTAINER_TURN,roadDevelopment,settlementStyle} from '/rules.mjs';
+import {cells,RAIL_TURN,HIGH_SPEED_TURN,HARBOR_TURN,CONTAINER_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,roadDevelopment,settlementStyle,isLowCoast} from '/rules.mjs';
 import {waterBits} from '/terrain-mask.mjs';
 
 const width=1200,height=800,cellW=width/9,cellH=height/7;
@@ -112,36 +112,49 @@ const portSites=cells.map((cell,index)=>{
  return best;
 });
 export const hasHarbor=index=>Boolean(portSites[index]);
-function drawPort(ctx,site,turn){
+function drawPort(ctx,site,turn,index){
  const modern=turn>=CONTAINER_TURN;
- ctx.save();ctx.translate(site.x,site.y);ctx.rotate(site.angle);
- const end=modern?36:28;
- const edge=modern?15:10;
- polygon(ctx,'#112927ca',[[-8,-7],[end-10,-7],[end-5,-edge-2],[end+2,-edge-2],[end+2,edge+3],[end-10,edge+3],[end-12,7],[-8,7]]);
- polygon(ctx,modern?'#aaa79a':'#aa784d',[[-8,-5],[end-11,-5],[end-7,-edge],[end,-edge],[end,edge],[end-10,edge],[end-12,5],[-8,5]]);
- stroke(ctx,modern?'#f1de9f':'#e9c796',1.4,[[-7,-4],[end-10,-4],[end-7,-edge+1],[end-1,-edge+1],[end-1,edge-1]]);
- for(let x=0;x<end-10;x+=4)stroke(ctx,'#534735b5',.85,[[x,-4],[x,4]]);
- for(const y of [-edge+3,edge-3])ellipse(ctx,'#2c2924',end-2,y,1.7,1.7);
+ const flooded=turn>=SEA_LEVEL_TURN&&isLowCoast(index);
+ const fx=Math.cos(site.angle),fy=Math.sin(site.angle);
+ const world=(a,b)=>[site.x+fx*a-fy*b,site.y+fy*a+fx*b];
+ let edge=0;
+ while(edge<18&&!wetAt(...world(edge,0)))edge+=2;
+ const [x,y]=world(edge,0);
+ ctx.save();ctx.translate(x,y);ctx.rotate(site.angle);
+ const half=modern?16:11;
+ const deck=flooded?'#637f79':modern?'#aaa899':'#a68557';
+ polygon(ctx,'#0e3031a8',[[-6,-half-2],[6,-half+1],[9,half+3],[-7,half+1]]);
+ polygon(ctx,deck,[[-6,-half],[4,-half+1],[6,half],[-7,half]]);
+ stroke(ctx,flooded?'#9bb3a8':'#cfbd94',1.3,[[4,-half+1],[6,half]]);
+ for(let b=-half+4;b<half;b+=4)stroke(ctx,'#564a3b84',.7,[[-5,b],[4,b]]);
+ for(const offset of modern?[-10,9]:[-6,6]){
+  if(!wetAt(...world(edge+8,offset)))continue;
+  stroke(ctx,'#183c3a',5.6,[[4,offset],[13,offset]]);
+  stroke(ctx,deck,3.7,[[4,offset],[13,offset]]);
+  ellipse(ctx,'#373a33',12,offset,.9,.9);
+ }
  if(modern){
-  for(const [x,y,color] of [[end-11,2,'#ad4a31'],[end-7,4,'#487b79'],[end-7,-8,'#bf8146']]){
-   stroke(ctx,'#263332',4,[[x,y],[x,y+5]]);
-   stroke(ctx,color,3,[[x,y],[x,y+5]]);
+  for(const [a,b,color] of [[-4,1,'#a44b36'],[-4,6,'#487b79'],[-3,-7,'#b89055']]){
+   stroke(ctx,'#263332',3.6,[[a,b],[a,b+3]]);
+   stroke(ctx,color,2.6,[[a,b],[a,b+3]]);
   }
-  const base=end-8;
-  stroke(ctx,'#302824',3.5,[[base,-5],[base+3,-14],[end+6,-17],[end+12,-12]]);
-  stroke(ctx,'#e8a847',1.7,[[base,-5],[base+3,-14],[end+6,-17],[end+12,-12]]);
-  stroke(ctx,'#eadbab',.8,[[end+10,-14],[end+10,-7]]);
- }else{
-  polygon(ctx,'#53392b',[[-7,4],[3,4],[4,12],[-7,11]]);
-  polygon(ctx,'#c49a62',[[-8,5],[-3,2],[5,5],[3,9],[-7,9]]);
-  stroke(ctx,'#ecdcb1',1.2,[[end-7,-6],[end-7,-12]]);
-  polygon(ctx,'#c57048',[[end-7,-12],[end-1,-10],[end-7,-8]]);
+  stroke(ctx,'#302824',2.6,[[-2,-7],[0,-12],[8,-14]]);
+  stroke(ctx,'#cf9c54',1.25,[[-2,-7],[0,-12],[8,-14],[8,-8]]);
  }
  ctx.restore();
+ for(const [a,b,size,roof] of [[edge-16,-7,.67,'#ad6444'],[edge-22,8,.56,modern?'#7f8c82':'#8b6444']]){
+  const [bx,by]=world(a,b);
+  if(dryFootprint(bx,by,6))building(ctx,bx,by,size,roof);
+ }
+ if(turn>=COASTAL_RISK_TURN&&isLowCoast(index)){
+  const [bx,by]=world(edge+3,half+4);
+  ellipse(ctx,'#682f23',bx,by,3.5,2.8);
+  ellipse(ctx,flooded?'#e58d6b':'#e1b96c',bx,by-1.5,2.1,2.1);
+ }
 }
 const roadRoutes=[
- [[129,329],[177,326],[221,316],[260,320],[302,338],[349,345],[392,357],[435,350],[476,358],[521,371],[554,369],[586,354],[620,338],[655,334],[693,323],[729,335],[763,352],[797,348],[826,335],[863,321],[900,323],[935,340],[978,342],[1020,329],[1064,326]],
- [[524,370],[516,408],[527,442],[546,466],[565,496],[569,529],[550,562],[527,577],[502,599],[478,619],[469,653],[480,679],[507,707],[534,721],[566,727],[599,726]]
+ [[129,329],[220,319],[283,326],[353,346],[437,352],[499,366],[549,368],[601,351],[656,332],[710,330],[778,351],[844,327],[903,324],[968,341],[1064,326]],
+ [[524,370],[514,415],[537,454],[561,490],[563,532],[535,573],[492,591],[461,605],[432,622],[426,636],[435,645],[475,652],[488,682],[526,715],[566,727],[599,726]]
 ];
 const railRoutes=[
  [[139,367],[199,355],[257,356],[322,376],[381,390],[437,381],[487,389],[532,412],[565,409],[596,392],[634,377],[688,364],[729,377],[766,396],[812,389],[860,369],[909,364],[960,380],[1008,379],[1058,364]],
@@ -169,39 +182,49 @@ function smooth(points){
  }
  return [...sampled,points.at(-1)];
 }
-function pathSegments(route){
- const segments=[];
- for(const point of smooth(route)){
-  const wet=wetAt(...point);
-  const before=segments.at(-1);
-  if(before?.wet===wet)before.points.push(point);
-  else segments.push({wet,points:before?[before.points.at(-1),point]:[point]});
+function bridgeSpans(points){
+ const spans=[];
+ for(let i=1;i<points.length-1;i++){
+  if(!wetAt(...points[i]))continue;
+  const previous=spans.at(-1);
+  if(previous&&i-previous[1]<=3)previous[1]=i;
+  else spans.push([i,i]);
  }
- return segments.filter(({wet,points},i)=>!wet||(i>0&&i<segments.length-1&&points.length<=12));
+ return spans.map(([first,last])=>points.slice(Math.max(0,first-2),last+3));
 }
-const roadSections=roadRoutes.flatMap(pathSegments);
-const railSections=railRoutes.flatMap(pathSegments);
+const roads=roadRoutes.map(smooth),railways=railRoutes.map(smooth);
+const roadBridges=roads.flatMap(bridgeSpans),railBridges=railways.flatMap(bridgeSpans);
 function dashed(ctx,color,size,points,pattern){
  ctx.save();ctx.setLineDash(pattern);stroke(ctx,color,size,points);ctx.restore();
 }
 function drawRoads(ctx,stage){
  const styles={
-  dirt:['#5e3e25',6.4,'#c49b60',3.6],
-  brick:['#452e26',7.5,'#c87957',5.1],
-  asphalt:['#c2ad82',8.2,'#4b4f4a',5.9],
-  highway:['#d7c29f',11.8,'#414747',9.6]
+  dirt:['#7861459c',5.3,'#a38958',3.6],
+  brick:['#827258ae',6.7,'#a77259',4.7],
+  asphalt:['#ad9e79',7.4,'#4e5149',5.7],
+  highway:['#b4ab94',10.4,'#414846',8.8]
  };
- for(const {points,wet} of roadSections){
-  if(wet)stroke(ctx,'#25221dbf',styles[stage][1]+4,points);
-  stroke(ctx,...styles[stage].slice(0,2),points);
-  stroke(ctx,...styles[stage].slice(2),points);
-  if(stage==='brick')dashed(ctx,'#794b39',4.5,points,[1,3]);
-  if(stage==='asphalt')dashed(ctx,'#f1d791',.95,points,[4,5]);
-  if(stage==='highway'){
-   stroke(ctx,'#e7c981',1,points);
-   dashed(ctx,'#fff1c4',.7,offsetPath(points,2.8),[4,5]);
-   dashed(ctx,'#fff1c4',.7,offsetPath(points,-2.8),[4,5]);
+ const [shoulder,outer,bed,inner]=styles[stage];
+ const deck=stage==='dirt'?'#927957':stage==='brick'?'#b9a281':'#a5aaa0';
+ for(const points of roadBridges){
+  stroke(ctx,'#1b3635ab',outer+4,points);
+  stroke(ctx,deck,outer+2,points);
+ }
+ for(const points of roads){
+  stroke(ctx,shoulder,outer,points);
+  stroke(ctx,bed,inner,points);
+  if(stage==='dirt'){
+   for(const side of [-1,1])stroke(ctx,'#66543c91',.62,offsetPath(points,side*.85));
   }
+  if(stage==='brick')dashed(ctx,'#725343ab',4.2,points,[.7,2.8]);
+  if(stage==='asphalt')dashed(ctx,'#e9d7aa',.8,points,[4,5]);
+  if(stage==='highway'){
+   stroke(ctx,'#dcbd82',.8,points);
+   for(const side of [-1,1])dashed(ctx,'#e8e2ca',.7,offsetPath(points,side*2.5),[4,5]);
+  }
+ }
+ for(const points of roadBridges){
+  for(const side of [-1,1])stroke(ctx,deck,1.05,offsetPath(points,side*(outer/2+.7)));
  }
 }
 function offsetPath(points,offset){
@@ -212,8 +235,11 @@ function offsetPath(points,offset){
  });
 }
 function drawRail(ctx,express){
- for(const {points,wet} of railSections){
-  if(wet)stroke(ctx,'#242924dd',11,points);
+ for(const points of railBridges){
+  stroke(ctx,'#1b3635ab',11,points);
+  stroke(ctx,'#9a9d85',9.1,points);
+ }
+ for(const points of railways){
   stroke(ctx,express?'#707469':'#57412e',express?7.8:6.5,points);
   dashed(ctx,express?'#bbb5a2':'#b99c74',express?7:5.9,points,[1,4.2]);
   for(const side of [-1,1]){
@@ -232,16 +258,7 @@ function motionPath(points){
  for(let i=1;i<points.length;i++)lengths.push(lengths[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));
  return {points,lengths,length:lengths.at(-1)};
 }
-function streetTraffic(routes){
- return routes.map(route=>pathSegments(route).reduce((paths,section)=>{
-  const end=paths.at(-1)?.at(-1);
-  const start=section.points[0];
-  if(end===start)paths.at(-1).push(...section.points.slice(1));
-  else paths.push([...section.points]);
-  return paths;
- },[])).flat().map(motionPath).filter(path=>path.length>75);
-}
-const carPaths=streetTraffic(roadRoutes),trainPaths=streetTraffic(railRoutes);
+const carPaths=roads.map(motionPath),trainPaths=railways.map(motionPath);
 const seaPaths=shippingRoutes.map(route=>motionPath(smooth(route)));
 function pathPosition(path,distance){
  const {points,lengths}=path;
@@ -335,7 +352,7 @@ function drawMap(canvas,pop,turn,mode){
  const road=roadDevelopment(turn);
  if(road)drawRoads(ctx,road.id);
  if(turn>=RAIL_TURN)drawRail(ctx,turn>=HIGH_SPEED_TURN);
- if(turn>=HARBOR_TURN)for(const site of portSites)if(site)drawPort(ctx,site,turn);
+ if(turn>=HARBOR_TURN)portSites.forEach((site,index)=>{if(site)drawPort(ctx,site,turn,index)});
  for(const [index,n] of pop.entries()){
   if(!n)continue;
   const sites=siteSlots[index];

@@ -24,8 +24,9 @@ export const phases=[
  ['디지털 연결','인터넷과 원격근무','구릉과 교통망 밖의 마을에도 원격으로 일할 기회가 생겨요.','인문환경','🖥️'],
  ['기후 위기','장기 폭염','물이 부족한 남쪽과 사막에서 열과 물 부족의 영향이 커져요.','자연환경','🌡️'],
  ['기후 적응','해수 담수화','남쪽 해안에서 바닷물을 처리해 생활용수를 확보해요.','인문환경','🚰'],
- ['오늘날','해수면 상승','저지대 해안은 침수 위험이 커져 일부 인구가 더 안전한 곳으로 옮겨요.','자연환경','🌧️']
+ ['해안의 미래','온난화와 해수면 상승','따뜻해진 바닷물이 팽창하고 육지의 얼음이 녹아 바다가 높아져요. 저지대 항구에서 살던 일부 주민이 내륙으로 옮겨요.','자연환경','🌊']
 ];
+export const years=[-7500,-5200,-3350,-2400,-1200,-800,-400,150,800,1300,1760,1840,1885,1910,1935,1965,1978,1994,2005,2015,2030,2050,2075,2100];
 export const ROUND_COUNT=phases.length;
 export const DEFAULT_TURN_SECONDS=120;
 export const TURN_SECONDS=[60,120,180];
@@ -35,6 +36,8 @@ export const HARBOR_TURN=4;
 export const PORT_TURN=8;
 export const OIL_TURN=13;
 export const CONTAINER_TURN=15;
+export const COASTAL_RISK_TURN=21;
+export const SEA_LEVEL_TURN=23;
 const roadStages=[
  {turn:3,id:'dirt',label:'흙길'},
  {turn:7,id:'brick',label:'벽돌길(가도)'},
@@ -73,9 +76,52 @@ function cellFeatures({kind,x,y},i){
  const oil=desert||(coast&&y>=4&&x>=6);
  const metal=mountain||(hills&&i%2===0);
  const mainRoute=y===2||x===4;
- return {coast,plain,hills,mountain,desert,river,irrigated,oil,metal,mainRoute,north:y<2,south:y>=5,east:x>=6,hub:mainRoute&&(plain||river||coast)};
+ return {coast,lowCoast:coast&&(y>=5||x===8&&y===4),plain,hills,mountain,desert,river,irrigated,oil,metal,mainRoute,north:y<2,south:y>=5,east:x>=6,hub:mainRoute&&(plain||river||coast)};
 }
 const features=cells.map(cellFeatures);
+export const isLowCoast=i=>features[i].lowCoast;
+const inland=f=>!f.coast;
+const farm=f=>f.plain||f.river;
+const highCoast=f=>f.coast&&!f.lowCoast;
+const drylands=f=>f.desert||f.hills;
+const regionalEvent=(title,icon,description,where,changes,lasting=false)=>({title,icon,description,where,changes,lasting});
+const extraEvents=[
+ [regionalEvent('씨앗 저장','🌱','농경지와 강 유역에서 다음 해에 심을 씨앗을 저장해 정착이 늘어요.',farm,{growth:.08})],
+ [regionalEvent('농경지 확장','🌾','평야에서는 밭을 넓혀 더 많은 사람이 살 수 있게 돼요.',f=>f.plain,{capacity:26},true)],
+ [regionalEvent('구릉 피난처','🛖','강이 넘치자 가까운 구릉에 임시 거처가 들어서요.',f=>f.hills&&f.irrigated,{growth:.12,capacity:24})],
+ [regionalEvent('교역 쉼터','🏺','주요 육로를 오가는 상인을 위해 쉼터와 가게가 생겨요.',f=>f.hub,{jobs:1,growth:.035},true)],
+ [regionalEvent('연안 어업','🐟','만과 포구에 어시장이 열려 해안 마을이 자라요.',f=>f.coast,{growth:.14}),
+  regionalEvent('해안 교역소','📦','포구의 창고와 교역소가 해안의 수용력을 높여요.',f=>f.coast,{capacity:28},true)],
+ [regionalEvent('공동 우물','🪣','강 주변에 공동 우물을 파 가뭄 때도 물을 나눠 써요.',f=>f.irrigated&&!f.river,{water:1})],
+ [regionalEvent('나루터 장터','🧺','강 나루에 뱃사공과 물건을 파는 상인이 모여요.',f=>f.river,{jobs:1,growth:.065})],
+ [regionalEvent('벽돌로 포장한 가도','🧱','육로를 벽돌로 깔아 진흙에 빠지는 일이 줄고 이동이 쉬워져요.',f=>f.mainRoute,{transit:1},true)],
+ [regionalEvent('바닷길 세관','⚖️','동쪽 항구에 세관과 상점이 더 들어서요.',f=>f.east&&f.coast,{growth:.09})],
+ [regionalEvent('구호 물자 도착','🧺','화산 피해가 적은 평야에 구호 시설이 마련돼요.',f=>f.plain,{capacity:24,growth:.05})],
+ [regionalEvent('광산 마을의 분진','🌫️','광산 주변 일부 구릉에서 공기가 나빠져 주민이 떠나요.',f=>f.metal&&f.hills,{shock:-.19}),
+  regionalEvent('하천 공방','⚙️','흐르는 물을 동력으로 쓰는 공방이 강 주변에 들어서요.',f=>f.river,{capacity:20},true)],
+ [regionalEvent('역 주변 숙소','🏘️','중앙 철도 거점에 여관과 주택이 들어서요.',f=>f.hub,{growth:.045,capacity:22},true)],
+ [regionalEvent('냉장 창고','🧊','철길과 가까운 평야에 농산물을 보관할 창고가 생겨요.',f=>f.plain&&f.mainRoute,{capacity:20},true)],
+ [regionalEvent('아스팔트 포장','🚗','석유를 이용해 큰길을 포장하자 수송이 빨라져요.',f=>f.mainRoute,{transit:1},true)],
+ [regionalEvent('저수지 수몰','🏞️','댐이 완공되며 하류의 일부 마을이 물에 잠겨 주민이 떠나요.',f=>f.river&&f.south,{shock:-.37})],
+ [regionalEvent('항만 배후 창고','🏗️','큰 항구 뒤에 물류단지가 들어서 정착 공간이 늘어요.',f=>f.coast,{capacity:38},true),
+  regionalEvent('기름 유출','🛢️','남동쪽 석유 항구 주변에서 기름이 새어 어업이 타격을 받아요.',f=>f.coast&&f.oil,{jobs:-2,shock:-.25})],
+ [regionalEvent('공항 접근 도로','🚌','평야의 공항과 교역 거점 사이에 버스가 오가요.',f=>f.plain&&f.hub,{growth:.09})],
+ [regionalEvent('교외 주택지','🏠','중심 도시 주변 들판에 집이 늘어 더 많은 사람이 살 수 있어요.',f=>f.plain&&f.irrigated,{capacity:34},true)],
+ [regionalEvent('저지대 항만 침수','🌊','해일이 낮은 부두를 덮치면서 항만 일자리와 정착 공간이 줄어요.',f=>f.lowCoast,{jobs:-2,capacity:-50,shock:-.26}),
+  regionalEvent('내륙 대피소','🛖','해안에서 떠난 주민을 위해 물이 있는 내륙에 대피소가 열려요.',f=>f.irrigated&&!f.coast,{capacity:38,growth:.06})],
+ [regionalEvent('고속도로 개통','🛣️','고속도로 나들목 주변의 물류와 상업이 늘어요.',f=>f.hub,{capacity:22,growth:.035},true)],
+ [regionalEvent('태양광 단지','☀️','일조량이 많은 구릉과 사막에 발전 시설이 들어서요.',drylands,{capacity:18,growth:.05},true)],
+ [regionalEvent('잦아진 만조 침수','⚠️','지구온난화로 바닷물이 높아지면서 저지대 항구의 작업장이 자주 잠겨요.',f=>f.lowCoast,{jobs:-2,capacity:-44,shock:-.20},true)],
+ [regionalEvent('방파제 보강','🧱','높은 해안 항구는 방파제를 보강해 파도에 의한 피해를 줄여요.',highCoast,{capacity:24,shock:.07},true)],
+ [regionalEvent('바닷물이 스민 우물','💧','바닷물이 낮은 해안의 지하수에 스며들어 마실 물과 일자리가 더 줄어요.',f=>f.lowCoast,{water:-2,jobs:-2,capacity:-65}),
+  regionalEvent('내륙 이주 단지','🏘️','침수 지역 주민을 위해 물과 교통이 있는 내륙에 주택을 마련해요.',f=>inland(f)&&(f.irrigated||f.hub),{capacity:60,growth:.07})]
+];
+const activeEvents=extraEvents.map((_,turn)=>extraEvents.slice(0,turn+1)
+ .flatMap((events,started)=>events.filter(event=>started===turn||event.lasting)));
+export function turnEvents(turn){
+ const [,title,description,category,icon]=phases[turn];
+ return [{title,description,category,icon},...extraEvents[turn].map(({title,icon,description})=>({title,icon,description}))];
+}
 const limit=(n,low=0,high=5)=>Math.max(low,Math.min(high,n));
 export function details(i,t){
  const {kind}=cells[i];
@@ -83,11 +129,11 @@ export function details(i,t){
  const [land,icon,baseWater,landScore]=terrain[kind];
  const f=features[i];
  const climate=f.north?'서늘함':f.desert?'건조함':f.south?'따뜻함':'온화함';
- let water=baseWater, transit=0, jobs=0, shock=0, growth=0;
+ let water=baseWater, transit=0, jobs=0, shock=0, growth=0, space=0;
  if(t>=1&&f.irrigated)water+=2;
  if(t===2&&f.river)shock-=.36;
  if(t>=3&&f.mainRoute)transit+=1;
- if(t>=4&&f.coast){transit+=2;jobs+=1}
+ if(t>=HARBOR_TURN&&f.coast){transit+=2;jobs+=1}
  if(t===5){water-=f.river?1:2;if(f.desert||water<=0)shock-=.21}
  if(t>=6&&(f.river||(f.coast&&f.south)))transit+=1;
  if(t>=7&&f.plain)growth+=.07;
@@ -106,12 +152,24 @@ export function details(i,t){
  if(t>=20&&(f.hills||(!f.mainRoute&&f.plain)))jobs+=2;
  if(t===21&&(f.south||f.desert)){water-=2;shock-=.31}
  if(t>=22&&f.coast&&f.south)water+=2;
- if(t===23&&f.coast)shock-=f.south?.68:.48;
+ if(t>=SEA_LEVEL_TURN&&f.coast){
+  if(f.lowCoast){transit-=2;shock-=.70}
+  else{transit-=1;shock-=.42}
+ }
+ for(const event of activeEvents[Math.min(t,ROUND_COUNT-1)]??[]){
+  if(!event.where(f))continue;
+  water+=event.changes.water??0;
+  transit+=event.changes.transit??0;
+  jobs+=event.changes.jobs??0;
+  shock+=event.changes.shock??0;
+  growth+=event.changes.growth??0;
+  space+=event.changes.capacity??0;
+ }
  water=limit(water);transit=limit(transit);jobs=limit(jobs);
  const natural=water+landScore+(climate==='온화함'?1:0);
  const baseline=limit((natural-5)*.047+(transit+jobs)*(t>=10?.061:.037)+growth,-.48,.56);
  const rate=limit(baseline+shock,-.48,.56);
- const capacity=235+transit*10+jobs*14+water*8+(t>=7&&f.plain?55:0);
+ const capacity=235+transit*10+jobs*14+water*8+(t>=7&&f.plain?55:0)+space;
  const resource=f.oil&&t>=OIL_TURN?'석유':f.metal?'광물':f.coast?'수산물':f.desert?'모래·암석':landScore>=4?'농경지':'목재';
  return {land,icon,climate,water,resource,transit,jobs,rate,capacity};
 }
@@ -138,12 +196,22 @@ export function resolve(pop,allocation,t){
   else{
    const leaving=Math.min(base[i],Math.max(1,Math.round(-base[i]*rate)));
    next[i]-=leaving;
-   targets.forEach(([destination],j)=>{
-    next[destination]+=Math.floor(leaving/targets.length)+(j<leaving%targets.length?1:0);
+   const destinations=t>=SEA_LEVEL_TURN&&features[i].coast
+    ?inlandRefuges(i,t)
+    :targets.map(([destination])=>destination);
+   destinations.forEach((destination,j)=>{
+    next[destination]+=Math.floor(leaving/destinations.length)+(j<leaving%destinations.length?1:0);
    });
   }
  }
  return next;
+}
+function inlandRefuges(origin,turn){
+ const {x,y}=cells[origin];
+ return cells.flatMap((cell,id)=>{
+  if(cell.kind==='O'||features[id].coast||details(id,turn).rate<=0)return [];
+  return [[id,Math.abs(cell.x-x)+Math.abs(cell.y-y)]];
+ }).sort((a,b)=>a[1]-b[1]).slice(0,2).map(([id])=>id);
 }
 export function allocationOkay(a,t){
  return Array.isArray(a)&&a.length===cells.length&&a.every((n,i)=>Number.isInteger(n)&&n>=0&&n<=grant(t)&&(cells[i].kind!=='O'||n===0))&&sum(a)===grant(t);
