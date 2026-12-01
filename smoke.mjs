@@ -1,7 +1,7 @@
 
 import assert from 'node:assert/strict';
 import {handler} from './dist/server/index.js';
-import {empty,grant,ROUND_COUNT,details,settlementStyle,years,turnEvents,HARBOR_TURN,SEA_LEVEL_TURN,cells,isLowCoast,resolve,sum,needsPlacementNote} from './rules.mjs';
+import {empty,grant,ROUND_COUNT,details,settlementStyle,years,turnEvents,HARBOR_TURN,SEA_LEVEL_TURN,cells,isLowCoast,resolve,sum,needsPlacementNote,eventPopulationChanges} from './rules.mjs';
 
 let clock=1_800_000_000_000;
 const rows=new Map();
@@ -124,6 +124,13 @@ assert.equal(years.length,ROUND_COUNT);
 assert.equal(years.at(-1),2026);
 assert(years.every((year,i)=>i===0||year>years[i-1]));
 assert(years.every((_,turn)=>[2,3].includes(turnEvents(turn).length)));
+const farmBefore=empty();
+farmBefore[30]=95;
+const farmPlacement=plan(1,30);
+const {baseline,result,changes}=eventPopulationChanges(farmBefore,farmPlacement,1);
+assert.deepEqual(changes.map(change=>[change.total,change.byTile[30]]),[[7,7],[1,1]]);
+assert.equal(sum(baseline)+sum(changes.map(change=>change.total)),sum(result));
+assert.deepEqual(result,resolve(farmBefore,farmPlacement,1));
 for(const [i,cell] of cells.entries()){
  if(!isLowCoast(i))continue;
  assert.equal(cell.kind,'C');

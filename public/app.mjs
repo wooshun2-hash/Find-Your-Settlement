@@ -1,5 +1,5 @@
 
-import {phases,chapters,years,turnEvents,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,terrainName,cells,empty,grant,details,sum,resolve,roadDevelopment,settlementStyle,isLowCoast,needsPlacementNote,placementFactors,populationPredictions,placementNote} from '/rules.mjs';
+import {phases,chapters,years,turnEvents,eventPopulationChanges,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,terrainName,cells,empty,grant,details,sum,resolve,roadDevelopment,settlementStyle,isLowCoast,needsPlacementNote,placementFactors,populationPredictions,placementNote} from '/rules.mjs';
 import {hasHarbor,hasRailStation,paintMaps,settlementPoint} from '/cartography.mjs';
 
 const app=document.querySelector('#app');
@@ -19,8 +19,10 @@ let mapMode='terrain', showGrid=false, review=ROUND_COUNT-1, reflection='', noti
 let clockOffset=0, forceTurn=null;
 let eventOpen=false;
 let mapPanel=null;
+let placementDraft=null;
 
 const number=n=>n.toLocaleString('ko-KR');
+const signedPopulation=n=>(n>0?'+':'')+number(n)+'명';
 const yearLabel=turn=>years[turn]<0?'기원전 '+(-years[turn])+'년':years[turn]+'년';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const coord=i=>String.fromCharCode(65+cells[i].x)+(cells[i].y+1);
@@ -152,6 +154,7 @@ function inspector(t,pop){
     <div class="allocation-top"><div><h3>이주민 배치</h3><p>이 칸에 <strong>${allocation[selected]}명</strong> 배치 · 현재 ${number(pop[selected])}명 정착</p></div><div class="remaining"><strong>${remaining}</strong><small>명 남음</small></div></div>
     <progress value="${sum(allocation)}" max="${budget}" aria-label="배치 진행"></progress>
     <div class="steppers">${btn('−10','amount:-10','button secondary',!waiting&&allocation[selected]?'':'disabled')}${btn('+10','amount:10','button secondary',!waiting&&remaining?'':'disabled')}${btn('+20','amount:20','button secondary',!waiting&&remaining?'':'disabled')}${btn('전부 배치','all','button secondary',!waiting&&remaining?'':'disabled')}</div>
+    ${needsPlacementNote(t)&&remaining<budget?placementForm():''}
   </div>
  </section>`;
 }
@@ -160,7 +163,7 @@ function submitButton(t){
  const submitted=me?.ready&&allocation.every((n,i)=>n===(state.me.draft?.[i]??0));
  const waiting=state.waitingForConfirm;
  const remaining=grant(t)-sum(allocation);
- const readyLabel=needsPlacementNote(t)?'근거 쓰고 제출':solo?'턴 확정':me?.ready?'수정 제출':'배치 제출';
+ const readyLabel=needsPlacementNote(t)&&!placementNote(placementDraft,allocation)?'근거 입력':solo?'턴 확정':me?.ready?'수정 제출':'배치 제출';
  return btn(waiting?'확인 대기':submitted?'✓ 제출 완료':remaining?remaining+'명 배치 남음':readyLabel,'submit','button primary map-submit',remaining||submitted||waiting?'disabled':'');
 }
 function panelClose(){
@@ -192,25 +195,44 @@ function eventImpact(t,site){
  const before=old[site]+me.lastPlacement[site];
  const local=after[site]-before;
  const net=sum(after)-sum(old)-sum(me.lastPlacement);
- const signed=n=>(n>0?'+':'')+number(n)+'명';
  const coastalBefore=cells.reduce((total,cell,i)=>total+(isLowCoast(i)?old[i]+me.lastPlacement[i]:0),0);
  const coastalAfter=cells.reduce((total,cell,i)=>total+(isLowCoast(i)?after[i]:0),0);
- return `<div class="event-impact"><div><span>배치 뒤 전체 인구 변화</span><strong class="${net<0?'loss':''}">${signed(net)}</strong></div>
+ return `<div class="event-impact"><div><span>배치 뒤 전체 인구 변화</span><strong class="${net<0?'loss':''}">${signedPopulation(net)}</strong></div>
  ${t===SEA_LEVEL_TURN&&coastalBefore?`<div><span>저지대 해안 인구 ${number(coastalBefore)}명에서</span><strong class="${coastalAfter<coastalBefore?'loss':''}">${number(coastalAfter)}명</strong></div>`:''}
  <div><span>${coord(site)} ${nameAt(site)} ${number(before)}명에서</span><strong class="${local<0?'loss':''}">${number(after[site])}명</strong></div></div>
  ${decision?`<section class="placement-review" aria-label="내 배치 근거와 예측">
    <h3>내 배치 근거 · ${placementFactors[decision.factor]}</h3>
    <p>${esc(decision.explanation)}</p>
-   <div><span>예상 ${populationPredictions[decision.prediction]}</span><strong>실제 ${signed(local)}</strong></div>
+   <div><span>예상 ${populationPredictions[decision.prediction]}</span><strong>실제 ${signedPopulation(local)}</strong></div>
  </section>`:''}`;
+}
+function eventChanges(t){
+ const me=state.me;
+ if(!me?.lastPlacement||!me.history[t])return null;
+ const previous=me.history[t-1]??empty();
+ const {baseline,result,changes}=eventPopulationChanges(previous,me.lastPlacement,t);
+ if(!result.every((n,i)=>n===me.history[t][i]))return null;
+ const placements=me.lastPlacement.flatMap((n,i)=>n>0?[i]:[]);
+ const individual=changes.map(({total,byTile})=>({
+  total,
+  placed:placements.length?sum(placements.map(i=>byTile[i])):null
+ }));
+ return {individual,basic:sum(baseline)-sum(previous)-sum(me.lastPlacement)};
+}
+function eventChangeBadge(change){
+ const row=(label,n)=>`<div><dt>${label}</dt><dd class="${n<0?'loss':n>0?'gain':'even'}">${signedPopulation(n)}</dd></div>`;
+ return `<dl class="round-event-change">${row('나라 전체',change.total)}${change.placed===null?'':row('배치한 곳',change.placed)}</dl>`;
 }
 function eventCard(t){
  const events=turnEvents(t);
+ const changes=eventChanges(t);
  return `<div class="round-category">${t+1}턴 · ${yearLabel(t)}</div>
   <h2 id="round-result-title">${phases[t][0]}</h2>
-  <ol class="round-events" aria-label="이번 턴의 사건">${events.map(({title,icon,description})=>`<li>
+  <ol class="round-events ${changes?'with-changes':''}" aria-label="이번 턴의 사건">${events.map(({title,icon,description},i)=>`<li>
    <span class="round-event-icon" aria-hidden="true">${icon}</span><div><h3>${title}</h3><p>${description}</p></div>
+   ${changes?eventChangeBadge(changes.individual[i]):''}
   </li>`).join('')}</ol>
+  ${changes?`<p class="round-change-note">나라 전체의 기본 변화 ${signedPopulation(changes.basic)}에 사건을 위에서부터 하나씩 반영했어요.</p>`:''}
   ${eventImpact(t,eventSites[t])}
   <p class="round-error" role="alert"></p>
   ${btn('확인','event-confirm','button primary full round-confirm')}`;
@@ -368,6 +390,8 @@ function end(){
 }
 function render(){
  const previous=document.activeElement;
+ const placementField=previous?.form?.id==='placement-note'?previous.name:null;
+ const caret=placementField&&typeof previous.selectionStart==='number'?[previous.selectionStart,previous.selectionEnd]:null;
  const oldPanel=app.querySelector('.tile-window');
  const oldPanelScroll=oldPanel?.scrollTop??0;
  statusLabel.textContent=solo?'혼자 연습 중':state?'교실 '+state.code:'6학년 사회';
@@ -396,6 +420,11 @@ function render(){
  else if(previous?.dataset.do)Array.from(app.querySelectorAll('[data-do]')).find(el=>el.dataset.do===previous.dataset.do&&!el.disabled)?.focus({preventScroll:true});
  else if(previous?.id==='review')app.querySelector('#review')?.focus({preventScroll:true});
  else if(previous?.id==='reflection')app.querySelector('#reflection')?.focus({preventScroll:true});
+ else if(placementField){
+  const control=app.querySelector('#placement-note [name="'+placementField+'"]');
+  control?.focus({preventScroll:true});
+  if(caret)control?.setSelectionRange(...caret);
+ }
 }
 function dialog(title,body){
  modal.innerHTML='<div class="dialog-top"><h2 id="dialog-title">'+title+'</h2>'+btn('×','close','close','aria-label="닫기"')+'</div>'+body;
@@ -440,17 +469,13 @@ function placementFacts(index){
  <div><strong>인문환경</strong><span>교통 ${d.transit}/5 · 일자리 ${d.jobs}/5</span></div>
  <p class="placement-baseline">비교 기준 · 배치 직후 ${number(state.me.pop[index]+allocation[index])}명</p>`;
 }
-function askPlacementNote(){
+function placementForm(){
  const sites=allocation.flatMap((n,i)=>n>0?[i]:[]);
- if(!sites.length)return;
- const saved=state.me.placementNote;
- const existing=sites.includes(saved?.tile)?saved:null;
+ const existing=sites.includes(placementDraft?.tile)?placementDraft:null;
  const tile=existing?.tile??(sites.includes(selected)?selected:sites[0]);
  const options=(choices,chosen)=>Object.entries(choices).map(([key,label])=>`<option value="${key}" ${key===chosen?'selected':''}>${label}</option>`).join('');
- mapPanel=null;
- render();
- dialog('왜 이곳에 이주시키나요?',`<p>이주민을 보낸 곳 하나를 골라, 지금 지도에서 근거를 찾아보세요.</p>
- <form id="placement-note" class="join-form">
+ return `<form id="placement-note" class="placement-form">
+  <h3>배치 근거와 예측</h3>
   <label class="field">근거를 적을 타일<select name="tile">${sites.map(i=>`<option value="${i}" ${i===tile?'selected':''}>${coord(i)} ${nameAt(i)} · ${allocation[i]}명 배치</option>`).join('')}</select></label>
   <div id="placement-facts" class="placement-facts">${placementFacts(tile)}</div>
   <div class="placement-fields">
@@ -461,9 +486,24 @@ function askPlacementNote(){
    <label class="field">턴 마감 뒤 인구 예상<select name="prediction" required><option value="">변화 선택</option>${options(populationPredictions,existing?.prediction)}</select></label>
   </div>
   <label class="field">왜 그렇게 예상했나요?<input name="explanation" value="${esc(existing?.explanation??'')}" minlength="5" maxlength="100" required autocomplete="off" placeholder="예를 들어 물이 많아 농사짓기 쉬울 것 같아요."></label>
-  <p class="form-error" id="join-error" role="alert"></p>
-  <div class="placement-actions">${btn('배치 다시 보기','close','button secondary')}<button class="button primary" type="submit">배치 제출</button></div>
- </form>`);
+ </form>`;
+}
+function focusPlacementNote(){
+ if(!app.querySelector('#placement-note')){
+  mapPanel='inspect';
+  render();
+ }
+ const form=app.querySelector('#placement-note');
+ if(!form)return;
+ form.scrollIntoView({block:'nearest'});
+ const required=Array.from(form.elements).find(control=>control.required&&!control.checkValidity());
+ (required??form.elements.explanation).focus({preventScroll:true});
+}
+function readPlacementDraft(form){
+ const data=new FormData(form);
+ placementDraft={tile:Number(data.get('tile')),factor:data.get('factor'),prediction:data.get('prediction'),explanation:data.get('explanation')};
+ const submit=app.querySelector('.map-submit[data-do="submit"]');
+ if(submit)submit.outerHTML=submitButton(state.turn);
 }
 function note(message){
  const el=document.querySelector('#notice');el.textContent=message;
@@ -483,6 +523,7 @@ function apply(next){
  const changed=previous?.turn!==next.turn;
  if(changed){
   allocation=next.me?.draft?.slice()??empty();
+  placementDraft=next.me?.placementNote??null;
   mapPanel=null;
   eventOpen=Boolean(next.needsConfirm);
   delete roundDialog.dataset.turn;
@@ -558,23 +599,27 @@ async function copyInvite(){
 }
 app.addEventListener('input',event=>{
  if(event.target.id==='reflection')reflection=event.target.value;
+ if(event.target.form?.id==='placement-note')readPlacementDraft(event.target.form);
 });
 app.addEventListener('change',event=>{
  if(event.target.id==='review'){review=Number(event.target.value);render()}
+ const picker=event.target;
+ if(picker.name==='tile'&&picker.form?.id==='placement-note'){
+  picker.form.querySelector('#placement-facts').innerHTML=placementFacts(Number(picker.value));
+ }
+});
+app.addEventListener('submit',event=>{
+ if(event.target.id!=='placement-note')return;
+ event.preventDefault();
+ app.querySelector('.map-submit[data-do="submit"]')?.click();
 });
 modal.addEventListener('submit',async event=>{
- if(!['join','create-room','start-solo','placement-note'].includes(event.target.id))return;
+ if(!['join','create-room','start-solo'].includes(event.target.id))return;
  event.preventDefault();
  if(pending)return;
  pending=true;
  const form=event.target, data=new FormData(form), feedback=form.querySelector('#join-error');
  try{
-  if(form.id==='placement-note'){
-   const decision=placementNote({tile:Number(data.get('tile')),factor:data.get('factor'),prediction:data.get('prediction'),explanation:data.get('explanation')},allocation);
-   if(!decision)throw new Error('타일의 조건과 인구 예상을 고르고 이유를 한 문장으로 적어 주세요.');
-   await submitPlacement(decision);
-   return;
-  }
   if(form.id==='create-room'){
    enter(await api('create',{turnSeconds:Number(data.get('turnSeconds'))},null));
    return;
@@ -591,12 +636,6 @@ modal.addEventListener('submit',async event=>{
   if(!/^[A-Z2-9]{6}$/.test(code))throw new Error('6자리 방 코드를 확인해 주세요.');
   enter(await api(code+'/join',{name},null));
  }catch(error){feedback.textContent=error.message}finally{pending=false}
-});
-modal.addEventListener('change',event=>{
- const picker=event.target;
- if(picker.name==='tile'&&picker.form?.id==='placement-note'){
-  picker.form.querySelector('#placement-facts').innerHTML=placementFacts(Number(picker.value));
- }
 });
 modal.addEventListener('close',()=>{
  if(modal.open)return;
@@ -676,9 +715,12 @@ document.addEventListener('click',async event=>{
    const left=grant(state.turn)-sum(allocation);
    const change=action==='all'?left:Number(arg);
    allocation[selected]+=Math.min(left,Math.max(-allocation[selected],change));render();
+   if(left>0&&sum(allocation)===grant(state.turn))app.querySelector('#placement-note')?.scrollIntoView({block:'nearest'});
   }else if(action==='submit'){
-   if(needsPlacementNote(state.turn))askPlacementNote();
-   else await submitPlacement();
+   if(state.needsConfirm||state.waitingForConfirm||sum(allocation)!==grant(state.turn))return;
+   const decision=needsPlacementNote(state.turn)?placementNote(placementDraft,allocation):null;
+   if(needsPlacementNote(state.turn)&&!decision)focusPlacementNote();
+   else await submitPlacement(decision);
   }else if(action==='advance')await advance();
   else if(action==='force')await advance(true);
  }catch(error){note(error.message)}finally{pending=false}

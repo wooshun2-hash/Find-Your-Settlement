@@ -128,30 +128,34 @@ const extraEvents=[
  [regionalEvent('바닷물이 스민 우물','💧','바닷물이 낮은 해안의 지하수에 스며들어 마실 물과 일자리가 더 줄어요.',f=>f.lowCoast,{water:-2,jobs:-2,capacity:-65}),
   regionalEvent('내륙 이주 단지','🏘️','침수 지역 주민을 위해 물과 교통이 있는 내륙에 주택을 마련해요.',f=>inland(f)&&(f.irrigated||f.hub),{capacity:60,growth:.07})]
 ];
-const activeEvents=extraEvents.map((_,turn)=>extraEvents.slice(0,turn+1)
- .flatMap((events,started)=>events.filter(event=>started===turn||event.lasting)));
+const activeEvents=extraEvents.map((events,turn)=>{
+ const previous=extraEvents.slice(0,turn).flat().filter(event=>event.lasting);
+ return [previous,previous,...events.map((_,i)=>[...previous,...events.slice(0,i+1)])];
+});
 export function turnEvents(turn){
  const [,title,description,category,icon]=phases[turn];
  return [{title,description,category,icon},...extraEvents[turn].map(({title,icon,description})=>({title,icon,description}))];
 }
 const limit=(n,low=0,high=5)=>Math.max(low,Math.min(high,n));
-export function details(i,t){
+const primaryTurn=(turn,eventCount)=>eventCount===0?turn-1:turn;
+export function details(i,turn,eventCount=Infinity){
  const cell=cells[i];
  const {kind,landform}=cell;
  if(kind==='O')return null;
+ const t=primaryTurn(turn,eventCount);
  const [,icon,baseWater,landScore]=terrain[landform];
  const f=features[i];
  const climate=f.north?'서늘함':f.desert?'건조함':f.south?'따뜻함':'온화함';
  let water=baseWater, transit=0, jobs=0, shock=0, growth=0, space=0;
  if(t>=1&&f.irrigated)water+=2;
- if(t===2&&f.river)shock-=.36;
+ if(t===turn&&t===2&&f.river)shock-=.36;
  if(t>=3&&f.mainRoute)transit+=1;
  if(t>=HARBOR_TURN&&f.coast){transit+=2;jobs+=1}
- if(t===5){water-=f.river?1:2;if(f.desert||water<=0)shock-=.21}
+ if(t===turn&&t===5){water-=f.river?1:2;if(f.desert||water<=0)shock-=.21}
  if(t>=6&&(f.river||(f.coast&&f.south)))transit+=1;
  if(t>=7&&f.plain)growth+=.07;
  if(t>=PORT_TURN&&f.coast){jobs+=1;if(f.east)growth+=.035}
- if(t===9&&(f.mountain||(f.hills&&f.north)))shock-=.4;
+ if(t===turn&&t===9&&(f.mountain||(f.hills&&f.north)))shock-=.4;
  if(t>=10&&(f.metal||f.mainRoute))jobs+=2;
  if(t>=RAIL_TURN&&f.mainRoute)transit+=2;
  if(t>=12&&f.plain&&!f.mainRoute)shock-=.11;
@@ -160,16 +164,17 @@ export function details(i,t){
  if(t>=CONTAINER_TURN&&f.coast){jobs+=2;if(f.east)growth+=.06}
  if(t>=16&&(f.plain||f.hub))transit+=2;
  if(t>=17&&f.hub){jobs+=2;growth+=.045}
- if(t===18&&f.coast)shock-=.58;
+ if(t===turn&&t===18&&f.coast)shock-=.58;
  if(t>=HIGH_SPEED_TURN&&f.mainRoute){transit+=2;if(f.hub)growth+=.065}
  if(t>=20&&(f.hills||(!f.mainRoute&&f.plain)))jobs+=2;
- if(t===21&&(f.south||f.desert)){water-=2;shock-=.31}
+ if(t===turn&&t===21&&(f.south||f.desert)){water-=2;shock-=.31}
  if(t>=22&&f.coast&&f.south)water+=2;
  if(t>=SEA_LEVEL_TURN&&f.coast){
   if(f.lowCoast){transit-=2;shock-=.70}
   else{transit-=1;shock-=.42}
  }
- for(const event of activeEvents[Math.min(t,ROUND_COUNT-1)]??[]){
+ const modifiers=activeEvents[Math.min(turn,ROUND_COUNT-1)];
+ for(const event of modifiers?.[Math.min(eventCount,modifiers.length-1)]??[]){
   if(!event.where(f))continue;
   water+=event.changes.water??0;
   transit+=event.changes.transit??0;
@@ -203,19 +208,18 @@ export function settlementStyle(index,turn,count){
  if(turn>=2)return {sprite:1,tone:'farm',title:count>=100?'농경 중심지':'농경 마을'};
  return {sprite:0,tone:'camp',title:'초기 정착지'};
 }
-export function resolve(pop,allocation,t){
+export function resolve(pop,allocation,t,eventCount=Infinity){
  const base=pop.map((n,i)=>n+allocation[i]);
- const inhabited=base.flatMap((n,i)=>n>0?[[i,details(i,t)]]:[]);
- const targets=inhabited.filter(([,d])=>d.rate>0);
+ const inhabited=base.flatMap((n,i)=>n>0?[[i,details(i,t,eventCount)]]:[]);
+ const targets=inhabited.filter(([,d])=>d.rate>0).map(([id])=>id);
+ const coastalMigration=primaryTurn(t,eventCount)>=SEA_LEVEL_TURN;
  const next=base.slice();
  for(const [i,{rate,capacity}] of inhabited){
   if(rate>=0)next[i]+=Math.round(base[i]*rate*Math.max(0,1-base[i]/capacity));
   else{
    const leaving=Math.min(base[i],Math.max(1,Math.round(-base[i]*rate)));
    next[i]-=leaving;
-   const destinations=t>=SEA_LEVEL_TURN&&features[i].coast
-    ?inlandRefuges(i,t)
-    :targets.map(([destination])=>destination);
+   const destinations=coastalMigration&&features[i].coast?inlandRefuges(i,t,eventCount):targets;
    destinations.forEach((destination,j)=>{
     next[destination]+=Math.floor(leaving/destinations.length)+(j<leaving%destinations.length?1:0);
    });
@@ -223,12 +227,23 @@ export function resolve(pop,allocation,t){
  }
  return next;
 }
-function inlandRefuges(origin,turn){
+function inlandRefuges(origin,turn,eventCount){
  const {x,y}=cells[origin];
  return cells.flatMap((cell,id)=>{
-  if(cell.kind==='O'||features[id].coast||details(id,turn).rate<=0)return [];
+  if(cell.kind==='O'||features[id].coast||details(id,turn,eventCount).rate<=0)return [];
   return [[id,Math.abs(cell.x-x)+Math.abs(cell.y-y)]];
  }).sort((a,b)=>a[1]-b[1]).slice(0,2).map(([id])=>id);
+}
+export function eventPopulationChanges(pop,allocation,turn){
+ const baseline=resolve(pop,allocation,turn,0);
+ let result=baseline;
+ const changes=turnEvents(turn).map((_,i)=>{
+  const next=resolve(pop,allocation,turn,i+1);
+  const byTile=next.map((count,index)=>count-result[index]);
+  result=next;
+  return {byTile,total:sum(byTile)};
+ });
+ return {baseline,result,changes};
 }
 export function allocationOkay(a,t){
  return Array.isArray(a)&&a.length===cells.length&&a.every((n,i)=>Number.isInteger(n)&&n>=0&&n<=grant(t)&&(cells[i].kind!=='O'||n===0))&&sum(a)===grant(t);
