@@ -1,0 +1,140 @@
+
+import {ROUND_COUNT,DEFAULT_TURN_SECONDS,TURN_SECONDS,sum,empty,resolve,allocationOkay,alignPopulation} from './rules.mjs';
+import {assets} from './assets.mjs';
+const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const token=()=>crypto.randomUUID();
+const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Atlas-Time':String(Date.now())}});
+const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status})};
+function view(room,key){
+ const me=room.players.find(p=>p.key===key);
+ const host=room.host===key;
+ if(!host&&!me)fail('이 방에 먼저 입장해 주세요.',403);
+ return {code:room.code,turn:room.turn,host,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,me:me&&{id:me.id,pop:me.pop,draft:me.draft,history:me.history},
+  players:room.players.map(p=>({id:p.id,name:p.name,score:sum(p.pop),ready:p.draft!==null})).sort((a,b)=>b.score-a.score)};
+}
+function newPlayer(n,name){return {id:n,key:token(),name,pop:empty(),draft:null,history:[]}}
+function bad(){fail('방 코드나 접속 상태를 확인해 주세요.',404)}
+function readRoom(row){
+ const room=JSON.parse(row.body);
+ for(const player of room.players){
+  player.pop=alignPopulation(player.pop);
+  player.draft=alignPopulation(player.draft);
+  player.history=player.history.map(alignPopulation);
+ }
+ return room;
+}
+function active(room){return room.turn>=0&&room.turn<ROUND_COUNT}
+function finishTurn(room,reason,at){
+ if(room.turn>=0){
+  const submitted=room.players.filter(p=>p.draft!==null).length;
+  for(const player of room.players){
+   player.pop=resolve(player.pop,player.draft??empty(),room.turn);
+   player.history.push(player.pop);
+   player.draft=null;
+  }
+  room.lastAdvance={turn:room.turn,reason,submitted};
+ }
+ room.turn++;
+ room.deadline=active(room)?at+room.turnSeconds*1000:null;
+}
+async function currentRoom(store,code,now,authorize){
+ for(let attempt=0;attempt<16;attempt++){
+  const row=await store.read(code);
+  if(!row)bad();
+  const room=readRoom(row);
+  authorize(room);
+  let changed=false;
+  if(!TURN_SECONDS.includes(room.turnSeconds)){
+   room.turnSeconds=DEFAULT_TURN_SECONDS;
+   if(room.turn===9&&room.players.every(p=>p.history.length>=9))room.turn=ROUND_COUNT;
+   room.deadline=active(room)?now()+room.turnSeconds*1000:null;
+   changed=true;
+  }
+  const at=now();
+  while(active(room)&&room.deadline!==null&&room.deadline<=at){
+   finishTurn(room,'timeout',room.deadline);
+   changed=true;
+  }
+  if(!changed)return {room,rev:row.rev};
+  if(await store.save(room,row.rev))return {room,rev:row.rev+1};
+ }
+ fail('요청이 몰렸어요. 한 번 더 눌러 주세요.',503);
+}
+export function handler(store,now=Date.now){
+ return async request=>{
+  const url=new URL(request.url);
+  const key=request.headers.get('Authorization')?.replace(/^Bearer /,'');
+  if(!url.pathname.startsWith('/api/')){
+   const asset=assets[url.pathname==='/'?'/index.html':url.pathname];
+   return asset?new Response(asset[1],{headers:{'Content-Type':asset[0],'X-Content-Type-Options':'nosniff'}}):new Response('Not found',{status:404});
+  }
+  try{
+   if(request.method==='POST'&&url.pathname==='/api/create'){
+    const body=await request.json().catch(()=>null);
+    const turnSeconds=body?.turnSeconds??DEFAULT_TURN_SECONDS;
+    if(!TURN_SECONDS.includes(turnSeconds))fail('턴 시간은 1분, 2분, 3분 중에 골라 주세요.');
+    for(let attempt=0;attempt<5;attempt++){
+     const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>alphabet[n%32]).join('');
+     const room={code,host:token(),turn:-1,turnSeconds,deadline:null,lastAdvance:null,players:[]};
+     if(await store.create(room))return json({key:room.host,state:view(room,room.host)},201);
+    }
+    fail('방을 만들 수 없어요. 잠시 뒤 다시 시도해 주세요.',503);
+   }
+   const match=url.pathname.match(/^\/api\/([A-Z2-9]{6})(?:\/(join|submit|advance))?$/);
+   if(!match)bad();
+   const [,code,action]=match;
+   if(!action&&request.method==='GET'){
+    const {room}=await currentRoom(store,code,now,room=>view(room,key));
+    return json(view(room,key));
+   }
+   if(!action||request.method!=='POST')fail('지원하지 않는 요청이에요.',405);
+   const body=await request.json().catch(()=>null);
+   if(!body)fail('입력 내용을 확인해 주세요.');
+   for(let attempt=0;attempt<16;attempt++){
+    const {room,rev}=await currentRoom(store,code,now,room=>{
+     if(action!=='join')view(room,key);
+    });
+    let session=key;
+    if(action==='join'){
+     if(room.turn!==-1)fail('이미 시작한 방이에요. 이전에 입장한 기기에서 다시 열어 주세요.',409);
+     const name=typeof body.name==='string'?body.name.trim():'';
+     if(!name||name.length>14||/[<>\x00-\x1f]/.test(name))fail('별명을 1~14자로 입력해 주세요.');
+     if(room.players.length>=40)fail('이 방은 40명까지 입장할 수 있어요.');
+     if(room.players.some(p=>p.name===name))fail('이미 사용 중인 별명이에요.');
+     const player=newPlayer(room.players.length+1,name);
+     room.players.push(player);
+     session=player.key;
+    }else{
+     const current=view(room,key);
+     if(room.turn!==body.turn)fail('이미 턴이 바뀌었어요. 화면을 확인해 주세요.',409);
+     const at=now();
+     if(active(room)&&room.deadline<=at)continue;
+     if(action==='submit'){
+      if(!current.me)fail('학생만 배치할 수 있어요.',403);
+      if(!active(room)||!allocationOkay(body.allocation,room.turn))fail('이주민을 모두 배치해 주세요.');
+      room.players.find(p=>p.key===key).draft=body.allocation;
+      if(room.players.every(p=>p.draft!==null))finishTurn(room,'all',at);
+     }else{
+      if(!current.host)fail('교사만 턴을 진행할 수 있어요.',403);
+      if(!room.players.length||room.turn>=ROUND_COUNT)fail('진행할 수 없는 상태예요.');
+      finishTurn(room,'teacher',at);
+     }
+    }
+    if(await store.save(room,rev))return json({key:session,state:view(room,session)});
+   }
+   fail('요청이 몰렸어요. 한 번 더 눌러 주세요.',503);
+  }catch(error){
+   if(!error.status)console.error(error);
+   return json({error:error.status?error.message:'서버 연결을 확인해 주세요.'},error.status??500);
+  }
+ };
+}
+export default {fetch(request,env){
+ const db=env.DB;
+ return handler({
+  read:code=>db.prepare('SELECT body,rev FROM rooms WHERE code=? AND expires>?').bind(code,Date.now()).first(),
+  create:async room=>(await db.prepare('INSERT INTO rooms(code,body,rev,expires) VALUES(?,?,0,?) ON CONFLICT DO NOTHING').bind(room.code,JSON.stringify(room),Date.now()+86400000).run()).meta.changes===1,
+  save:async(room,rev)=>(await db.prepare('UPDATE rooms SET body=?,rev=rev+1 WHERE code=? AND rev=?').bind(JSON.stringify(room),room.code,rev).run()).meta.changes===1
+ })(request);
+}};
+

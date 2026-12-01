@@ -1,0 +1,22 @@
+
+import {readFile,writeFile} from 'node:fs/promises';
+
+const [html,css,rules,cartography,app]=await Promise.all(
+ ['public/index.html','public/style.css','rules.mjs','public/cartography.mjs','public/app.mjs'].map(path=>readFile(path,'utf8'))
+);
+let styles=css;
+for(const file of ['continent.jpg','playfield.jpg']){
+ const picture=(await readFile('public/'+file)).toString('base64');
+ styles=styles.replace('/'+file,'data:image/jpeg;base64,'+picture);
+}
+let logic=[rules,cartography,app].map(source=>source.replace(/^import .*;[\r]?$/gm,'').replace(/^export /gm,'')).join('\n');
+for(const file of ['world-density.png','korea-density.png']){
+ const map=(await readFile('public/'+file)).toString('base64');
+ logic=logic.replace('/'+file,'data:image/png;base64,'+map);
+}
+const embedded=html
+ .replace(/<link rel="stylesheet" href="\/style.css">\s*<script type="module" src="\/app.mjs"><\/script>/,'<style>'+styles+'</style>')
+ .replace('<body>','<body data-practice>')
+ .replace('</body>','<script type="module">'+logic+'</script></body>');
+await writeFile('../../outputs/정착지를-찾아라-혼자-연습.html',embedded);
+
