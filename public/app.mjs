@@ -1,6 +1,6 @@
 
 import {phases,chapters,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,terrain,cells,empty,grant,details,sum,resolve} from '/rules.mjs';
-import {paintMaps} from '/cartography.mjs';
+import {paintMaps,settlementPoint} from '/cartography.mjs';
 
 const app=document.querySelector('#app');
 const modal=document.querySelector('#modal');
@@ -16,6 +16,7 @@ let session=roomParam?readSession(roomParam):null;
 let state=null, allocation=empty(), selected=22, solo=false, pending=false, polling=false;
 let mapMode='terrain', showGrid=false, compare='world', review=ROUND_COUNT-1, reflection='', noticeTimer;
 let clockOffset=0, forceTurn=null;
+let eventOpen=false,eventTimer;
 
 const number=n=>n.toLocaleString('ko-KR');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -25,6 +26,7 @@ const names={22:'푸른강 상류',23:'물굽이 들판',31:'푸른강 중류',4
 const nameAt=i=>names[i]||terrain[cells[i].kind][0];
 const btn=(name,action,classes='button',more='')=>'<button type="button" class="'+classes+'" data-do="'+action+'" '+more+'>'+name+'</button>';
 const inviteURL=()=>location.origin+'/?room='+state.code;
+const eventSites=[22,21,31,22,25,42,40,30,25,4,4,22,30,42,40,25,23,22,44,22,38,43,52,57];
 
 function intro(){
  const action=standalone
@@ -70,7 +72,9 @@ function board(turn,pop,draft=empty(),interactive=false,title='아르카 대륙'
  const tiles=cells.map(({kind},i)=>{
    if(kind==='O')return '<div class="water-tile" aria-hidden="true"></div>';
    const active=interactive&&i===selected;
-   const counts=(pop[i]?'<b class="pop">'+number(pop[i])+'</b>':'')
+   const point=pop[i]?settlementPoint(i):null;
+   const position=point?'style="--settlement-x:'+point[0]+'%;--settlement-y:'+point[1]+'%;"':'';
+   const counts=(pop[i]?'<b class="pop '+(point?'map-pin':'')+'" '+position+'>'+number(pop[i])+'</b>':'')
        +(draft[i]?'<b class="planned">+'+draft[i]+'</b>':'');
    const label=coord(i)+' '+nameAt(i)+', 인구 '+pop[i]+'명'+(draft[i]?', 새로 배치 '+draft[i]+'명':'');
    return interactive
@@ -135,6 +139,27 @@ function paintClock(){
  clock.textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
  clock.parentElement.classList.toggle('urgent',seconds<=15);
 }
+function eventCard(t){
+ if(!eventOpen)return '';
+ const phase=phases[t];
+ const i=eventSites[t];
+ return `<aside class="event-pop" aria-label="새 사건">
+  <div class="event-pop-top"><span>${t+1}턴 · ${phase[3]}</span>${btn('×','event-close','close','aria-label="사건 카드 닫기"')}</div>
+  <h2><span aria-hidden="true">${phase[4]}</span> ${phase[1]}</h2>
+  <p>${phase[2]}</p>
+  ${state.host?'':btn(nameAt(i)+' 살펴보기','event-site','event-jump')}
+ </aside>`;
+}
+function revealEvent(auto){
+ clearTimeout(eventTimer);
+ eventOpen=true;
+ if(auto)eventTimer=setTimeout(()=>{
+  const card=app.querySelector('.event-pop');
+  if(card?.matches(':focus-within, :hover'))return;
+  eventOpen=false;
+  card?.remove();
+ },7500);
+}
 function gameplay(){
  const t=state.turn;
  const host=state.host;
@@ -145,9 +170,9 @@ function gameplay(){
  return `<div class="playhead"><div>
    <div class="turn-kicker">${host?'교사 진행 화면':'아르카 대륙 탐험'} <span>·</span> ${t+1} / ${ROUND_COUNT}턴</div><h1>${phases[t][0]}</h1>
  </div><div class="play-stats">${turnClock()}${host?`<span class="headline-stat"><small>제출 완료</small><strong>${ready} / ${state.players.length}<small>팀</small></strong></span>`:`<div class="headline-stat"><small>내 정착 인구</small><strong>${number(sum(pop))}<small>명</small></strong>${t>0?'<span class="difference '+(diff<0?'decline':'')+'">'+(diff>=0?'+':'')+number(diff)+'</span>':''}</div>`}</div></div>
- <div class="event ${phases[t][3]==='자연환경'?'nature':''}"><span class="event-icon" aria-hidden="true">${phases[t][4]}</span><div><strong>${phases[t][1]}</strong><small class="event-kind">${phases[t][3]}</small><span>${phases[t][2]}</span></div>${grant(t)?'<b>새 이주민 '+grant(t)+'명</b>':''}</div>
+ <div class="event ${phases[t][3]==='자연환경'?'nature':''}"><span class="event-icon" aria-hidden="true">${phases[t][4]}</span><div><strong>${phases[t][1]}</strong><small class="event-kind">${phases[t][3]}</small><span>${phases[t][2]}</span></div>${grant(t)?'<b>새 이주민 '+grant(t)+'명</b>':''}${btn('사건 보기','event-open','event-toggle')}</div>
  <div class="play-layout">
-   ${board(t,pop,allocation,!host)}
+   <div class="game-board">${board(t,pop,allocation,!host)}${eventCard(t)}</div>
    <div class="game-side">
     ${host?`<section class="card host-controls"><h2>턴 진행</h2><p>전원 제출하거나 시간이 끝나면 자동 진행돼요. 지금 턴을 마칠 수도 있어요.</p>${btn(t===ROUND_COUNT-1?'지금 종료하고 결과 보기':'교사 권한으로 턴 넘기기','advance','button primary full')}</section>`:inspector(t,pop)}
     ${solo?'':`<section class="card ranking"><h2><span aria-hidden="true">🏆</span> 인구 순위</h2>${rank()}</section>`}
@@ -225,6 +250,9 @@ function apply(next){
  const changed=previous?.turn!==next.turn;
  if(changed){
   allocation=next.me?.draft?.slice()??empty();
+  clearTimeout(eventTimer);
+  eventOpen=false;
+  if(next.turn>=0&&next.turn<ROUND_COUNT)revealEvent(true);
   if(forceTurn!==null){
    forceTurn=null;
    if(modal.open)modal.close();
@@ -313,6 +341,14 @@ document.addEventListener('click',async event=>{
   }else if(action==='leave')goHome();
   else if(action==='map'){mapMode=arg;render()}
   else if(action==='grid'){showGrid=!showGrid;render()}
+  else if(action==='event-open'){revealEvent(false);render();app.querySelector('.event-pop .close')?.focus({preventScroll:true})}
+  else if(action==='event-close'||action==='event-site'){
+   clearTimeout(eventTimer);eventOpen=false;
+   if(action==='event-site')selected=eventSites[state.turn];
+   render();
+   if(action==='event-site')app.querySelector('[data-cell="'+selected+'"]')?.focus({preventScroll:true});
+   else app.querySelector('[data-do="event-open"]')?.focus({preventScroll:true});
+  }
   else if(action==='compare'){compare=arg;render()}
   else if(action==='amount'||action==='all'){
    const left=grant(state.turn)-sum(allocation);
@@ -334,7 +370,7 @@ document.addEventListener('click',async event=>{
 function goHome(){
  if(modal.open)modal.close();
  if(!standalone){location.href='/';return}
- solo=false;state=null;render();window.scrollTo({top:0});
+ clearTimeout(eventTimer);eventOpen=false;solo=false;state=null;render();window.scrollTo({top:0});
 }
 async function refresh(){
  if(!session||solo||pending||polling)return;

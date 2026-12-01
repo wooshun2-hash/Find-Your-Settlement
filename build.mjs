@@ -7,6 +7,7 @@ const files={
  '/style.css':['text/css; charset=utf-8','public/style.css'],
  '/app.mjs':['text/javascript; charset=utf-8','public/app.mjs'],
  '/cartography.mjs':['text/javascript; charset=utf-8','public/cartography.mjs'],
+ '/terrain-mask.mjs':['text/javascript; charset=utf-8','public/terrain-mask.mjs'],
  '/rules.mjs':['text/javascript; charset=utf-8','rules.mjs']
 };
 const assets={};

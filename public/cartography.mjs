@@ -1,9 +1,23 @@
 
 import {cells,RAIL_TURN,HIGH_SPEED_TURN} from '/rules.mjs';
+import {waterBits} from '/terrain-mask.mjs';
 
 const width=1200,height=800,cellW=width/9,cellH=height/7;
-const cities=[[0,0],[-15,8],[14,7],[9,-13],[-13,-10],[23,-9],[-27,-5],[25,12]];
 const roofs=['#ad613c','#d09358','#92614e','#bb7751'];
+const water=atob(waterBits);
+const maskColumns=200,maskRows=134;
+
+function wetAt(x,y){
+ if(x<0||y<0||x>=width||y>=height)return true;
+ const i=Math.floor(y/height*maskRows)*maskColumns+Math.floor(x/width*maskColumns);
+ return Boolean(water.charCodeAt(i>>3)&(1<<(i&7)));
+}
+function dryFootprint(x,y,r){
+ for(let dy=-r;dy<=r;dy+=5){
+  for(let dx=-r;dx<=r;dx+=5)if(wetAt(x+dx,y+dy))return false;
+ }
+ return true;
+}
 
 function trace(ctx,points){
  ctx.beginPath();ctx.moveTo(...points[0]);
@@ -29,18 +43,13 @@ function building(ctx,x,y,size,roof){
  ctx.fillStyle='#46392b';ctx.fillRect(-3,2,2,3);
  ctx.restore();
 }
-function village(ctx,x,y,count,turn){
- const number=Math.min(cities.length,2+Math.floor(count/24));
- const scale=turn>=6?1.05:.88;
- ellipse(ctx,'#182e1865',x+4,y+6,31,18);
- ellipse(ctx,'#cbbc81aa',x,y,29,17);
- stroke(ctx,'#ecdb9e9a',2.2,[[x-26,y+2],[x+15,y+5],[x+31,y-2]]);
- cities.slice(0,number).sort((a,b)=>a[1]-b[1]).forEach(([dx,dy],i)=>building(ctx,x+dx,y+dy,scale*(i%3===0?1:.73),roofs[i%roofs.length]));
- if(turn>=RAIL_TURN&&count>=65){
-  polygon(ctx,'#68737a',[[x+4,y-20],[x+10,y-24],[x+18,y-21],[x+12,y-16]]);
-  polygon(ctx,'#d7cdaa',[[x+4,y-17],[x+4,y-20],[x+12,y-16],[x+12,y-12]]);
-  stroke(ctx,'#373d36',3,[[x+15,y-17],[x+15,y-27]]);
- }
+function village(ctx,sites,count,turn){
+ const number=Math.min(sites.length,2+Math.floor(count/24));
+ const scale=turn>=RAIL_TURN?.86:.75;
+ sites.slice(0,number).sort((a,b)=>a[1]-b[1]).forEach(([x,y],i)=>{
+  ellipse(ctx,'#b7a77480',x,y+3,13,8);
+  building(ctx,x,y,scale*(i%3===0?1:.8),roofs[i%roofs.length]);
+ });
 }
 function glow(ctx,x,y,n){
  const color=n>59?'#ff6338':n>29?'#fca344':'#ffe17b';
@@ -53,16 +62,66 @@ function cellCenter({x,y},index){
  const [dx,dy]=anchors[index]??[.5,.5];
  return [(x+dx)*cellW,(y+dy)*cellH];
 }
+const siteSlots=cells.map((cell,index)=>{
+ if(cell.kind==='O')return [];
+ const [cx,cy]=cellCenter(cell,index);
+ const candidates=[];
+ for(let y=cell.y*cellH+14;y<(cell.y+1)*cellH-14;y+=7){
+  for(let x=cell.x*cellW+14;x<(cell.x+1)*cellW-14;x+=7){
+   if(dryFootprint(x,y,13))candidates.push([x,y,(x-cx)**2+(y-cy)**2]);
+  }
+ }
+ candidates.sort((a,b)=>a[2]-b[2]);
+ const chosen=[];
+ for(const [x,y] of candidates){
+  if(chosen.every(([dx,dy])=>(dx-x)**2+(dy-y)**2>19**2))chosen.push([x,y]);
+  if(chosen.length===8)break;
+ }
+ return chosen;
+});
+const routes=[
+ [[129,329],[177,326],[221,316],[260,320],[302,338],[349,345],[392,357],[435,350],[476,358],[521,371],[554,369],[586,354],[620,338],[655,334],[693,323],[729,335],[763,352],[797,348],[826,335],[863,321],[900,323],[935,340],[978,342],[1020,329],[1064,326]],
+ [[524,370],[516,408],[527,442],[546,466],[565,496],[569,529],[550,562],[527,577],[502,599],[478,619],[469,653],[480,679],[507,707],[534,721],[566,727],[599,726]]
+];
+function smooth(points){
+ const sampled=[];
+ for(let i=0;i<points.length-1;i++){
+  const a=points[Math.max(0,i-1)],b=points[i],c=points[i+1],d=points[Math.min(points.length-1,i+2)];
+  const steps=Math.ceil(Math.hypot(c[0]-b[0],c[1]-b[1])/3);
+  for(let j=0;j<steps;j++){
+   const s=j/steps;
+   sampled.push([0,1].map(k=>.5*(2*b[k]+(-a[k]+c[k])*s+(2*a[k]-5*b[k]+4*c[k]-d[k])*s*s+(-a[k]+3*b[k]-3*c[k]+d[k])*s*s*s)));
+  }
+ }
+ return [...sampled,points.at(-1)];
+}
+function pathSegments(route){
+ const segments=[];
+ for(const point of smooth(route)){
+  const wet=wetAt(...point);
+  const before=segments.at(-1);
+  if(before?.wet===wet)before.points.push(point);
+  else segments.push({wet,points:before?[before.points.at(-1),point]:[point]});
+ }
+ return segments.filter(({wet,points},i)=>!wet||(i>0&&i<segments.length-1&&points.length<=12));
+}
+const transport=routes.flatMap(pathSegments);
 function railway(ctx,turn){
- if(turn<RAIL_TURN)return;
- const routes=[
-  [[1.49,2.54],[2.39,2.39],[3.42,2.58],[4.4,2.45],[5.44,2.49],[6.39,2.54],[7.38,2.56]],
-  [[4.4,2.45],[4.48,3.4],[4.56,4.4],[4.42,5.45],[4.17,6.2]]
- ];
- for(const route of routes){
-  const path=route.map(([x,y])=>[x*cellW,y*cellH]);
-  stroke(ctx,'#29221edb',6,path);stroke(ctx,turn>=HIGH_SPEED_TURN?'#f5d9a0':'#bca47e',2.9,path);
-  ctx.save();ctx.setLineDash([1,7]);stroke(ctx,'#423125',3,path);ctx.restore();
+ if(turn<3)return;
+ const rail=turn>=RAIL_TURN, express=turn>=HIGH_SPEED_TURN;
+ for(const {points,wet} of transport){
+  if(wet){
+   stroke(ctx,'#221e18d9',8,points);
+   stroke(ctx,rail?'#c0b196':'#b38657',5,points);
+   ctx.save();ctx.setLineDash([1.6,2.7]);stroke(ctx,'#4b3526',4.1,points);ctx.restore();
+   continue;
+  }
+  stroke(ctx,'#2c2218b8',rail?5.5:4.2,points);
+  stroke(ctx,express?'#c3bbae':rail?'#ad8b65':'#bc955c',rail?3.4:2.3,points);
+  if(rail){
+   ctx.save();ctx.setLineDash([1,5]);stroke(ctx,'#45392b',3.3,points);ctx.restore();
+   stroke(ctx,express?'#eee5d0a0':'#a5a79a95',.7,points);
+  }
  }
 }
 function drawMap(canvas,pop,turn,mode){
@@ -71,13 +130,20 @@ function drawMap(canvas,pop,turn,mode){
   ctx.fillStyle='#14292c58';ctx.fillRect(0,0,width,height);
  }
  railway(ctx,turn);
- for(const [index,cell] of cells.entries()){
-  const n=pop[index];
+ for(const [index,n] of pop.entries()){
   if(!n)continue;
-  const [x,y]=cellCenter(cell,index);
+  const sites=siteSlots[index];
+  if(!sites.length)continue;
+  const [x,y]=sites[0];
   if(mode==='population')glow(ctx,x,y,n);
-  village(ctx,x,y,n,turn);
+  village(ctx,sites,n,turn);
  }
+}
+export function settlementPoint(index){
+ const center=siteSlots[index]?.[0];
+ if(!center)return null;
+ const {x,y}=cells[index];
+ return [Math.round(100*(center[0]/cellW-x)),Math.round(100*(center[1]/cellH-y))];
 }
 export function paintMaps(root){
  for(const canvas of root.querySelectorAll('canvas[data-map]')){
