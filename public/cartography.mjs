@@ -194,6 +194,27 @@ function bridgeSpans(points){
 }
 const roads=roadRoutes.map(smooth),railways=railRoutes.map(smooth);
 const roadBridges=roads.flatMap(bridgeSpans),railBridges=railways.flatMap(bridgeSpans);
+const stations=[28,31,32,33,58].map(index=>{
+ const cell=cells[index];
+ const [townX,townY]=siteSlots[index][0]??cellCenter(cell,index);
+ let best=null;
+ let score=Infinity;
+ for(const route of railways){
+  for(let i=1;i<route.length-1;i++){
+   const [x,y]=route[i];
+   if(x<cell.x*cellW+14||x>(cell.x+1)*cellW-14||y<cell.y*cellH+10||y>(cell.y+1)*cellH-10||!dryFootprint(x,y,8))continue;
+   const distance=Math.abs(Math.hypot(townX-x,townY-y)-28);
+   if(distance>=score)continue;
+   const a=route[i-1],b=route[i+1];
+   const angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+   const side=Math.sign((townY-y)*Math.cos(angle)-(townX-x)*Math.sin(angle))||1;
+   best={index,x,y,angle,side};
+   score=distance;
+  }
+ }
+ return best;
+}).filter(Boolean);
+export const hasRailStation=index=>stations.some(station=>station.index===index);
 function dashed(ctx,color,size,points,pattern){
  ctx.save();ctx.setLineDash(pattern);stroke(ctx,color,size,points);ctx.restore();
 }
@@ -248,10 +269,15 @@ function drawRail(ctx,express){
    stroke(ctx,express?'#f0e9d4':'#d0c8a5',.82,track);
   }
  }
- for(const [x,y] of [[257,356],[565,409],[688,364],[909,364],[590,697]]){
-  ellipse(ctx,'#223036',x,y,5.5,5.5);
-  ellipse(ctx,express?'#d7f4e6':'#edd3a2',x,y,3.4,3.4);
- }
+}
+function drawStation(ctx,{x,y,angle,side},modern){
+ ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(1,side);
+ polygon(ctx,'#24312ce0',[[-15,3],[15,3],[16,11],[-15,11]]);
+ polygon(ctx,modern?'#adaea2':'#c4a77c',[[-14,4],[14,4],[14,9],[-14,9]]);
+ stroke(ctx,modern?'#f3d78e':'#ebd6a8',.8,[[-13,4.5],[13,4.5]]);
+ ctx.restore();
+ const roof=modern?'#527881':'#a45840';
+ building(ctx,x-Math.sin(angle)*side*13,y+Math.cos(angle)*side*13,.62,roof);
 }
 function motionPath(points){
  const lengths=[0];
@@ -272,6 +298,57 @@ function pathPosition(path,distance){
  const amount=(distance-lengths[low-1])/(lengths[low]-lengths[low-1]);
  return [x+(nextX-x)*amount,y+(nextY-y)*amount,Math.atan2(nextY-y,nextX-x)];
 }
+function drawBoat(ctx,modern,variant){
+ const bow=modern?18:14;
+ const stern=modern?-18:-12;
+ const beam=modern?7:5.8;
+ const topside=modern?'#364e50':'#483326';
+ const paint=modern?'#963e36':'#9c623a';
+ const wake=ctx.createLinearGradient(stern-23,0,stern+1,0);
+ wake.addColorStop(0,'#bdece000');wake.addColorStop(1,'#c4ede2a9');
+ for(const side of [-1,1]){
+  stroke(ctx,wake,1.1,[[stern-22,side*(beam+2)],[stern-8,side*(beam-1)],[stern+1,side*(beam-2)]]);
+ }
+ ellipse(ctx,'#092b31ad',0,2,(bow-stern)/2+1.2,beam+1.3);
+ ctx.beginPath();
+ ctx.moveTo(stern,-beam+1);
+ ctx.lineTo(bow-9,-beam);
+ ctx.quadraticCurveTo(bow-3,-beam,bow,0);
+ ctx.quadraticCurveTo(bow-3,beam,bow-9,beam);
+ ctx.lineTo(stern,beam-1);
+ ctx.quadraticCurveTo(stern-2,0,stern,-beam+1);
+ ctx.closePath();
+ ctx.fillStyle=topside;ctx.fill();
+ polygon(ctx,paint,[[stern+.6,1],[bow-8,2],[bow-1,0],[bow-5,4],[bow-10,beam-1],[stern+1,beam-1]]);
+ polygon(ctx,modern?'#778783':'#b48b58',[[stern+1.5,-beam+2],[bow-9,-beam+1.7],[bow-3,0],[bow-10,beam-2],[stern+1.5,beam-2]]);
+ stroke(ctx,'#ebdcb690',.7,[[stern+1,-beam+1],[bow-9,-beam+1],[bow-3,-1.1]]);
+ if(modern){
+  ctx.fillStyle='#e0ddd0';ctx.fillRect(-15,-4.6,5.3,8.5);
+  ctx.fillStyle='#2a484e';ctx.fillRect(-11.1,-3.5,1.1,6);
+  const containers=['#bc6543','#b4a65f','#46747e','#ac5542','#d1ba7a','#697a5b'];
+  for(let row=0;row<2;row++){
+   for(let col=0;col<3;col++){
+    const x=-7+col*5.6,y=-4.6+row*4.9;
+    ctx.fillStyle='#2b3937';ctx.fillRect(x-.4,y-.3,5.1,4.4);
+    ctx.fillStyle=containers[(variant+col+3*row)%containers.length];ctx.fillRect(x,y,4.3,3.5);
+    stroke(ctx,'#ebdfb574',.55,[[x+.4,y+.35],[x+3.9,y+.35]]);
+   }
+  }
+  ellipse(ctx,'#c7bc98',11.5,0,1.5,.9);
+  return;
+ }
+ stroke(ctx,'#63462e',.65,[[stern+3,0],[bow-4,0]]);
+ stroke(ctx,'#554230',1.2,[[-1,2],[-1,-9]]);
+ polygon(ctx,'#4d392f',[[0,-8],[6,-5],[3,3],[-3,2]]);
+ ctx.beginPath();
+ ctx.moveTo(-1,-9);
+ ctx.quadraticCurveTo(-8,-5,-3,3);
+ ctx.quadraticCurveTo(0,4,4,1);
+ ctx.quadraticCurveTo(0,-3,-1,-9);
+ ctx.fillStyle='#ead8ad';ctx.fill();
+ stroke(ctx,'#faf0d3',.7,[[-1,-8],[-2,-4],[-1,1]]);
+ polygon(ctx,'#b35b43',[[-1,-9],[-1,-12],[4,-10]]);
+}
 function drawVehicle(ctx,type,variant,modern){
  if(type==='car'){
   const colors=['#f8d877','#e98360','#89d8c9'];
@@ -291,15 +368,7 @@ function drawVehicle(ctx,type,variant,modern){
   if(!modern)ellipse(ctx,'#f2e9c983',1,-5,5.7,3.6);
   return;
  }
- stroke(ctx,'#c1f4ef90',1.4,[[-24,-6],[-13,-3],[-10,-2]]);
- stroke(ctx,'#c1f4ef90',1.4,[[-24,6],[-13,3],[-10,2]]);
- polygon(ctx,'#163333dd',[[-12,-5],[6,-6],[14,0],[6,6],[-12,5]]);
- polygon(ctx,modern?'#587f77':'#985936',[[-10,-4],[6,-4],[12,0],[6,4],[-10,4]]);
- if(modern){
-  for(const [x,color] of [[-7,'#f0c16f'],[-3,'#a84c39'],[1,'#df9b56'],[5,'#fff2cb']]){
-   stroke(ctx,color,2.7,[[x,-2],[x,2]]);
-  }
- }else polygon(ctx,'#f7e5b5',[[-5,-6],[7,0],[-3,4]]);
+ drawBoat(ctx,modern,variant);
 }
 function vehiclesFor(turn){
  const vehicles=[];
@@ -365,6 +434,7 @@ function drawMap(canvas,pop,turn,mode){
   if(n>=235&&sites[2])townSprite(ctx,sites[2],style.sprite,Math.round(wanted*.63));
   townSprite(ctx,sites[0],style.sprite,wanted);
  }
+ if(turn>=RAIL_TURN)for(const station of stations)drawStation(ctx,station,turn>=HIGH_SPEED_TURN);
 }
 export function settlementPoint(index){
  const center=siteSlots[index]?.[0];

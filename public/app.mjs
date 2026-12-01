@@ -1,6 +1,6 @@
 
 import {phases,chapters,years,turnEvents,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,terrainName,cells,empty,grant,details,sum,resolve,roadDevelopment,settlementStyle,isLowCoast} from '/rules.mjs';
-import {hasHarbor,paintMaps,settlementPoint} from '/cartography.mjs';
+import {hasHarbor,hasRailStation,paintMaps,settlementPoint} from '/cartography.mjs';
 
 const app=document.querySelector('#app');
 const modal=document.querySelector('#modal');
@@ -111,7 +111,7 @@ function mapSurface(turn,pop,draft,interactive){
        +(draft[i]?'<b class="planned">+'+draft[i]+'</b>':'');
    const appearance=settlementStyle(i,turn,pop[i]);
    const label=coord(i)+' '+nameAt(i)+(landform!==kind?', '+terrainName(cell):'')+', 인구 '+pop[i]+'명'+(appearance?', '+appearance.title:'')
-       +(turn>=HARBOR_TURN&&hasHarbor(i)?', 항구 있음':'')+(draft[i]?', 새로 배치 '+draft[i]+'명':'');
+       +(turn>=HARBOR_TURN&&hasHarbor(i)?', 항구 있음':'')+(turn>=RAIL_TURN&&hasRailStation(i)?', 기차역 있음':'')+(draft[i]?', 새로 배치 '+draft[i]+'명':'');
    return interactive
      ?`<button type="button" class="tile ${active?'selected':''}" data-cell="${i}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${active}"><span class="coord" aria-hidden="true">${coord(i)}</span>${counts}</button>`
      :`<div class="tile static" aria-label="${esc(label)}">${counts}</div>`;
@@ -144,6 +144,7 @@ function inspector(t,pop){
   ${town?`<div class="town-preview town-${town.tone}"><span aria-hidden="true" class="town-art" style="--sprite-x:${town.sprite%4/3*100}%;--sprite-y:${Math.floor(town.sprite/4)*100}%"></span><div><strong>${town.title}</strong><span>정착 인구 ${number(pop[selected])}명</span></div></div>`:''}
   ${t-1>=HARBOR_TURN&&hasHarbor(selected)?`<div class="site-facility"><span aria-hidden="true">⚓</span> ${t-1>=CONTAINER_TURN?'컨테이너 항만':'항구'} 운영 중
    ${isLowCoast(selected)?`<span class="${t-1>=COASTAL_RISK_TURN?'risk-high':''}">${t-1>=COASTAL_RISK_TURN?'만조 침수 위험':'저지대 해안'}</span>`:''}</div>`:''}
+  ${t-1>=RAIL_TURN&&hasRailStation(selected)?'<div class="site-facility"><span aria-hidden="true">🚉</span> 기차역 운영 중</div>':''}
   <div class="factors">${scale('물',d.water,'💧')}${scale('교통',d.transit,'↔')}${scale('일자리',d.jobs,'▣')}
      <div class="factor resource"><span class="factor-name">◆ &nbsp;자원</span><strong>${d.resource}</strong></div>
   </div>
@@ -197,7 +198,7 @@ function eventImpact(t,site){
 }
 function eventCard(t){
  const events=turnEvents(t);
- return `<div class="round-category">${t+1}턴 · ${yearLabel(t)}${t>=20?' · 미래 시나리오':''}</div>
+ return `<div class="round-category">${t+1}턴 · ${yearLabel(t)}</div>
   <h2 id="round-result-title">${phases[t][0]}</h2>
   <ol class="round-events" aria-label="이번 턴의 사건">${events.map(({title,icon,description})=>`<li>
    <span class="round-event-icon" aria-hidden="true">${icon}</span><div><h3>${title}</h3><p>${description}</p></div>

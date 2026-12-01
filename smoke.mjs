@@ -108,6 +108,7 @@ assert(details(westPort,HARBOR_TURN).transit>details(westPort,HARBOR_TURN-1).tra
 assert(details(westPort,9).rate<details(westPort,8).rate);
 assert(details(westPort,10).jobs>details(westPort,8).jobs);
 assert.equal(years.length,ROUND_COUNT);
+assert.equal(years.at(-1),2026);
 assert(years.every((year,i)=>i===0||year>years[i-1]));
 assert(years.every((_,turn)=>[2,3].includes(turnEvents(turn).length)));
 for(const [i,cell] of cells.entries()){
