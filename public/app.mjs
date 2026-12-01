@@ -348,10 +348,13 @@ function end(){
  ${m?`<div class="result-grid"><div>
    ${board(shown,m.history[shown]??empty(),empty(),false,'내 지도 · '+yearLabel(shown))}
    <label class="card slider">시대별 지도 보기 · ${shown+1}턴 · ${phases[shown][0]}<input id="review" type="range" min="0" max="${last}" value="${shown}"></label></div>
-   <section class="card real-map"><div class="board-top"><h2>세계 인구 밀도</h2></div>
-   <img class="actual" alt="세계 인구 밀도 지도. 동아시아와 남아시아 등에 인구가 밀집해 있어요." src="/world-density.png" width="1260" height="507">
-   <div class="map-source"><span>2020년 · 색이 진할수록 ㎢당 인구가 많아요.</span><a target="_blank" rel="noopener" href="${esc(worldSource)}">NASA 원본</a></div></section>
- </div><section class="card reflection"><h2>탐험 기록</h2><label class="field">처음과 마지막에 사람이 모인 곳은 어떻게 달랐나요? 실제 지도에서도 비슷한 곳을 찾아 이유를 적어 보세요.<textarea id="reflection" rows="3" placeholder="처음에는 …에, 마지막에는 …에 사람이 많이 살았어요.">${esc(reflection)}</textarea></label></section>`:''}
+   <div class="result-side">
+     <section class="card real-map"><div class="board-top"><h2>세계 인구 밀도</h2></div>
+     <img class="actual" alt="세계 인구 밀도 지도. 동아시아와 남아시아 등에 인구가 밀집해 있어요." src="/world-density.png" width="1260" height="507">
+     <div class="map-source"><span>2020년 · 색이 진할수록 ㎢당 인구가 많아요.</span><a target="_blank" rel="noopener" href="${esc(worldSource)}">NASA 원본</a></div></section>
+     <section class="card reflection"><h2>탐험 기록</h2><label class="field">처음과 마지막에 사람이 모인 곳은 어떻게 달랐나요? 실제 지도에서도 비슷한 곳을 찾아 이유를 적어 보세요.<textarea id="reflection" rows="3" placeholder="처음에는 …에, 마지막에는 …에 사람이 많이 살았어요.">${esc(reflection)}</textarea></label></section>
+   </div>
+ </div>`:''}
  ${solo?'':'<section class="card ranking"><h2>최종 인구 순위</h2>'+rank()+'</section>'}`;
 }
 function render(){
