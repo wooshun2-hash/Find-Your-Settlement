@@ -1,7 +1,7 @@
 
 import assert from 'node:assert/strict';
 import {handler} from './dist/server/index.js';
-import {empty,grant,ROUND_COUNT,details,settlementStyle,years,turnEvents,HARBOR_TURN,SEA_LEVEL_TURN,cells,isLowCoast,resolve,sum} from './rules.mjs';
+import {empty,grant,ROUND_COUNT,details,settlementStyle,years,turnEvents,HARBOR_TURN,SEA_LEVEL_TURN,cells,isLowCoast,resolve,sum,needsPlacementNote} from './rules.mjs';
 
 let clock=1_800_000_000_000;
 const rows=new Map();
@@ -20,6 +20,11 @@ function plan(turn,index=22){
  allocation[index]=grant(turn);
  return allocation;
 }
+function submission(turn,tile=22){
+ const allocation=plan(turn,tile);
+ const placementNote=needsPlacementNote(turn)?{tile,factor:'water',prediction:'grow',explanation:'물과 농경지가 가까워 인구가 늘 것으로 생각합니다.'}:null;
+ return {turn,allocation,placementNote};
+}
 async function confirm(turn,key){return (await call(code+'/confirm',{turn,eventTurn:turn-1},key)).state}
 
 assert.equal((await run(new Request('http://game.test/'))).status,200);
@@ -32,11 +37,15 @@ const {state:start}=await call(code+'/advance',{turn:-1},host.key);
 assert.equal(start.deadline,clock+60000);
 assert.equal(start.lastAdvance,null);
 await call(code+'/submit',{turn:0,allocation:empty()},river.key,400);
-const concurrent=await Promise.all([call(code+'/submit',{turn:0,allocation:plan(0)},river.key),call(code+'/submit',{turn:0,allocation:plan(0,42)},desert.key)]);
+await call(code+'/submit',{turn:0,allocation:plan(0)},river.key,400);
+await call(code+'/submit',{...submission(0),placementNote:{...submission(0).placementNote,tile:42}},river.key,400);
+const concurrent=await Promise.all([call(code+'/submit',submission(0),river.key),call(code+'/submit',submission(0,42),desert.key)]);
 assert.equal(concurrent.filter(({state})=>state.turn===1).length,1);
 const opened=await call(code,null,host.key);
 assert.deepEqual(opened.lastAdvance,{turn:0,reason:'all',submitted:2});
 assert.equal((await call(code,null,river.key)).me.lastPlacement[22],100);
+assert.deepEqual((await call(code,null,river.key)).me.lastPlacementNote,submission(0).placementNote);
+assert.equal((await call(code,null,host.key)).players.some(player=>player.lastPlacementNote),false);
 assert.equal(opened.players.filter(p=>p.ready).length,0);
 assert.equal(opened.deadline,null);
 assert.equal(opened.needsConfirm,true);
@@ -79,12 +88,13 @@ for(const state of pastDeadline){
 await call(code+'/submit',{turn:2,allocation:plan(2,42)},desert.key,409);
 for(let turn=3;turn<ROUND_COUNT;turn++){
  await Promise.all([confirm(turn,river.key),confirm(turn,desert.key)]);
- const updates=await Promise.all([call(code+'/submit',{turn,allocation:plan(turn)},river.key),call(code+'/submit',{turn,allocation:plan(turn,42)},desert.key)]);
+ const updates=await Promise.all([call(code+'/submit',submission(turn),river.key),call(code+'/submit',submission(turn,42),desert.key)]);
  assert.equal(updates.find(({state})=>state.turn===turn+1).state.lastAdvance.reason,'all');
 }
 const final=await call(code,null,river.key);
 assert.equal(final.me.history.length,24);
 assert.equal(sum(final.me.lastPlacement),40);
+assert.deepEqual(final.me.lastPlacementNote,submission(23).placementNote);
 assert.deepEqual(Array.from({length:ROUND_COUNT},(_,turn)=>grant(turn)),[100,...Array(ROUND_COUNT-1).fill(40)]);
 assert.equal(final.turn,24);
 assert.equal(final.deadline,null);

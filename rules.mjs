@@ -53,6 +53,17 @@ export const terrain={M:['산지','▲',1,1],F:['평야','·',2,4],H:['구릉','
 export const cells=rows.flatMap((row,y)=>[...row].map((kind,x)=>({kind,x,y,landform:x===1&&y===3?'M':kind})));
 export const terrainName=({kind,landform})=>kind===landform?terrain[kind][0]:terrain[landform][0]+'·'+terrain[kind][0];
 export const grant=t=>t===0?100:t>0&&t<ROUND_COUNT?40:0;
+export const needsPlacementNote=t=>t===0||t===9||t===ROUND_COUNT-1;
+export const placementFactors={land:'지형',water:'물',transit:'교통',jobs:'일자리'};
+export const populationPredictions={grow:'증가',steady:'유지',shrink:'감소'};
+export function placementNote(value,allocation){
+ if(!value||!Number.isInteger(value.tile)||!(allocation[value.tile]>0))return null;
+ if(typeof value.factor!=='string'||!Object.hasOwn(placementFactors,value.factor))return null;
+ if(typeof value.prediction!=='string'||!Object.hasOwn(populationPredictions,value.prediction))return null;
+ const explanation=typeof value.explanation==='string'?value.explanation.trim():'';
+ if(explanation.length<5||explanation.length>100||(explanation.match(/[\p{L}\p{N}]/gu)?.length??0)<3)return null;
+ return {tile:value.tile,factor:value.factor,prediction:value.prediction,explanation};
+}
 export const sum=a=>a.reduce((x,y)=>x+y,0);
 export const empty=()=>cells.map(()=>0);
 const relocated={5:4,16:25,53:44,56:57,59:58};

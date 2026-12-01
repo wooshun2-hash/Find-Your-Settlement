@@ -1,5 +1,5 @@
 
-import {phases,chapters,years,turnEvents,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,terrainName,cells,empty,grant,details,sum,resolve,roadDevelopment,settlementStyle,isLowCoast} from '/rules.mjs';
+import {phases,chapters,years,turnEvents,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,terrainName,cells,empty,grant,details,sum,resolve,roadDevelopment,settlementStyle,isLowCoast,needsPlacementNote,placementFactors,populationPredictions,placementNote} from '/rules.mjs';
 import {hasHarbor,hasRailStation,paintMaps,settlementPoint} from '/cartography.mjs';
 
 const app=document.querySelector('#app');
@@ -160,7 +160,8 @@ function submitButton(t){
  const submitted=me?.ready&&allocation.every((n,i)=>n===(state.me.draft?.[i]??0));
  const waiting=state.waitingForConfirm;
  const remaining=grant(t)-sum(allocation);
- return btn(waiting?'확인 대기':submitted?'✓ 제출 완료':remaining?remaining+'명 배치 남음':solo?'턴 확정':me?.ready?'수정 제출':'배치 제출','submit','button primary map-submit',remaining||submitted||waiting?'disabled':'');
+ const readyLabel=needsPlacementNote(t)?'근거 쓰고 제출':solo?'턴 확정':me?.ready?'수정 제출':'배치 제출';
+ return btn(waiting?'확인 대기':submitted?'✓ 제출 완료':remaining?remaining+'명 배치 남음':readyLabel,'submit','button primary map-submit',remaining||submitted||waiting?'disabled':'');
 }
 function panelClose(){
  return btn('×','panel-close','close map-close','aria-label="지도 창 닫기"');
@@ -184,6 +185,8 @@ function lastEvent(){return state?.lastAdvance?.turn??-1}
 function eventImpact(t,site){
  const me=state.me;
  if(!me||!me.lastPlacement)return '';
+ const decision=me.lastPlacementNote;
+ if(decision)site=decision.tile;
  const old=me.history[t-1]??empty();
  const after=me.history[t]??me.pop;
  const before=old[site]+me.lastPlacement[site];
@@ -194,7 +197,12 @@ function eventImpact(t,site){
  const coastalAfter=cells.reduce((total,cell,i)=>total+(isLowCoast(i)?after[i]:0),0);
  return `<div class="event-impact"><div><span>배치 뒤 전체 인구 변화</span><strong class="${net<0?'loss':''}">${signed(net)}</strong></div>
  ${t===SEA_LEVEL_TURN&&coastalBefore?`<div><span>저지대 해안 인구 ${number(coastalBefore)}명에서</span><strong class="${coastalAfter<coastalBefore?'loss':''}">${number(coastalAfter)}명</strong></div>`:''}
- <div><span>${nameAt(site)} ${number(before)}명에서</span><strong class="${local<0?'loss':''}">${number(after[site])}명</strong></div></div>`;
+ <div><span>${coord(site)} ${nameAt(site)} ${number(before)}명에서</span><strong class="${local<0?'loss':''}">${number(after[site])}명</strong></div></div>
+ ${decision?`<section class="placement-review" aria-label="내 배치 근거와 예측">
+   <h3>내 배치 근거 · ${placementFactors[decision.factor]}</h3>
+   <p>${esc(decision.explanation)}</p>
+   <div><span>예상 ${populationPredictions[decision.prediction]}</span><strong>실제 ${signed(local)}</strong></div>
+ </section>`:''}`;
 }
 function eventCard(t){
  const events=turnEvents(t);
@@ -273,7 +281,7 @@ function gameplay(){
   ${solo?'':liveRanking()}
   ${mapPanel?mapWindow(t,pop):''}
   <footer class="map-dock">
-   <div class="map-turn"><span>새 이주민 ${grant(t)}명</span><small>턴 마감 후 사건 ${turnEvents(t).length}개 공개</small></div>
+   <div class="map-turn"><span>새 이주민 ${grant(t)}명</span><small>${!host&&needsPlacementNote(t)?'이번 턴에는 배치 근거 기록':'턴 마감 후 사건 '+turnEvents(t).length+'개 공개'}</small></div>
    <div class="map-actions">
     ${mapPanelButton(host?'턴 진행':'지역·배치',host?'host':'inspect')}
     ${lastEvent()>=0?btn('지난 사건','event-open','map-action'):''}
@@ -398,6 +406,7 @@ function playerRules(){
  return `<ol class="instructions">
   <li><strong>살 곳 고르기</strong> · 지도를 눌러 물과 지형 같은 자연환경, 교통과 일자리 같은 인문환경을 비교하세요.</li>
   <li><strong>이주민 보내기</strong> · 첫 턴에는 100명, 이후 매 턴에는 40명을 원하는 타일에 나눠 배치한 뒤 제출하세요.</li>
+  <li><strong>배치 근거 쓰기</strong> · 1·10·24턴에는 이주민을 보낸 곳 한 곳의 조건을 보고 인구 변화를 예측해요. 사건이 끝나면 실제 변화와 비교해요.</li>
   <li><strong>시대 변화 살피기</strong> · 매 턴이 끝나면 사건 2~3개가 공개돼요. 사건에 따라 일자리와 교통이 달라지고, 주민이 늘거나 다른 지역으로 옮겨요.</li>
   <li><strong>우리 나라 키우기</strong> · 24턴이 끝났을 때 아르카 대륙에 정착한 인구가 가장 많은 나라가 1위예요.</li>
  </ol>`;
@@ -424,6 +433,37 @@ function askCreate(){
 }
 function guide(){
  dialog('게임 방법',playerRules()+'<p>교실에서는 모든 나라가 제출하거나 제한 시간이 끝나면 턴이 넘어가요.</p>');
+}
+function placementFacts(index){
+ const d=details(index,state.turn-1);
+ return `<div><strong>자연환경</strong><span>${d.land} · 물 ${d.water}/5</span></div>
+ <div><strong>인문환경</strong><span>교통 ${d.transit}/5 · 일자리 ${d.jobs}/5</span></div>
+ <p class="placement-baseline">비교 기준 · 배치 직후 ${number(state.me.pop[index]+allocation[index])}명</p>`;
+}
+function askPlacementNote(){
+ const sites=allocation.flatMap((n,i)=>n>0?[i]:[]);
+ if(!sites.length)return;
+ const saved=state.me.placementNote;
+ const existing=sites.includes(saved?.tile)?saved:null;
+ const tile=existing?.tile??(sites.includes(selected)?selected:sites[0]);
+ const options=(choices,chosen)=>Object.entries(choices).map(([key,label])=>`<option value="${key}" ${key===chosen?'selected':''}>${label}</option>`).join('');
+ mapPanel=null;
+ render();
+ dialog('왜 이곳에 이주시키나요?',`<p>이주민을 보낸 곳 하나를 골라, 지금 지도에서 근거를 찾아보세요.</p>
+ <form id="placement-note" class="join-form">
+  <label class="field">근거를 적을 타일<select name="tile">${sites.map(i=>`<option value="${i}" ${i===tile?'selected':''}>${coord(i)} ${nameAt(i)} · ${allocation[i]}명 배치</option>`).join('')}</select></label>
+  <div id="placement-facts" class="placement-facts">${placementFacts(tile)}</div>
+  <div class="placement-fields">
+   <label class="field">어떤 조건을 봤나요?<select name="factor" required><option value="">조건 선택</option>
+    <optgroup label="자연환경">${options({land:placementFactors.land,water:placementFactors.water},existing?.factor)}</optgroup>
+    <optgroup label="인문환경">${options({transit:placementFactors.transit,jobs:placementFactors.jobs},existing?.factor)}</optgroup>
+   </select></label>
+   <label class="field">턴 마감 뒤 인구 예상<select name="prediction" required><option value="">변화 선택</option>${options(populationPredictions,existing?.prediction)}</select></label>
+  </div>
+  <label class="field">왜 그렇게 예상했나요?<input name="explanation" value="${esc(existing?.explanation??'')}" minlength="5" maxlength="100" required autocomplete="off" placeholder="예를 들어 물이 많아 농사짓기 쉬울 것 같아요."></label>
+  <p class="form-error" id="join-error" role="alert"></p>
+  <div class="placement-actions">${btn('배치 다시 보기','close','button secondary')}<button class="button primary" type="submit">배치 제출</button></div>
+ </form>`);
 }
 function note(message){
  const el=document.querySelector('#notice');el.textContent=message;
@@ -472,6 +512,21 @@ function startSolo(name){
  solo=true;session=null;selected=22;mapMode='terrain';mapPanel=null;showGrid=false;review=ROUND_COUNT-1;reflection='';
  apply({code:'연습',turn:0,host:false,me:{id:1,pop:empty(),history:[]},players:[{id:1,name,score:0,ready:false}]});
 }
+async function submitPlacement(decision=null){
+ const {turn,me}=state;
+ if(solo){
+  if(modal.open)modal.close();
+  const pop=resolve(me.pop,allocation,turn);
+  apply({...state,turn:turn+1,needsConfirm:true,lastAdvance:{turn,reason:'all'},
+   players:[{...state.players[0],score:sum(pop)}],
+   me:{...me,pop,lastPlacement:allocation.slice(),lastPlacementNote:decision,history:[...me.history,pop]}});
+ }else{
+  const {state:next}=await api(session.code+'/submit',{turn,allocation,placementNote:decision});
+  if(modal.open)modal.close();
+  apply(next);
+  if(state.turn===turn)note('제출했어요. 전원이 제출하거나 시간이 끝나면 진행돼요.');
+ }
+}
 async function confirmEvent(){
  eventOpen=false;
  if(state.needsConfirm){
@@ -508,12 +563,18 @@ app.addEventListener('change',event=>{
  if(event.target.id==='review'){review=Number(event.target.value);render()}
 });
 modal.addEventListener('submit',async event=>{
- if(!['join','create-room','start-solo'].includes(event.target.id))return;
+ if(!['join','create-room','start-solo','placement-note'].includes(event.target.id))return;
  event.preventDefault();
  if(pending)return;
  pending=true;
  const form=event.target, data=new FormData(form), feedback=form.querySelector('#join-error');
  try{
+  if(form.id==='placement-note'){
+   const decision=placementNote({tile:Number(data.get('tile')),factor:data.get('factor'),prediction:data.get('prediction'),explanation:data.get('explanation')},allocation);
+   if(!decision)throw new Error('타일의 조건과 인구 예상을 고르고 이유를 한 문장으로 적어 주세요.');
+   await submitPlacement(decision);
+   return;
+  }
   if(form.id==='create-room'){
    enter(await api('create',{turnSeconds:Number(data.get('turnSeconds'))},null));
    return;
@@ -530,6 +591,12 @@ modal.addEventListener('submit',async event=>{
   if(!/^[A-Z2-9]{6}$/.test(code))throw new Error('6자리 방 코드를 확인해 주세요.');
   enter(await api(code+'/join',{name},null));
  }catch(error){feedback.textContent=error.message}finally{pending=false}
+});
+modal.addEventListener('change',event=>{
+ const picker=event.target;
+ if(picker.name==='tile'&&picker.form?.id==='placement-note'){
+  picker.form.querySelector('#placement-facts').innerHTML=placementFacts(Number(picker.value));
+ }
 });
 modal.addEventListener('close',()=>{
  if(modal.open)return;
@@ -610,14 +677,8 @@ document.addEventListener('click',async event=>{
    const change=action==='all'?left:Number(arg);
    allocation[selected]+=Math.min(left,Math.max(-allocation[selected],change));render();
   }else if(action==='submit'){
-   if(solo){
-    const pop=resolve(state.me.pop,allocation,state.turn);
-    apply({...state,turn:state.turn+1,needsConfirm:true,lastAdvance:{turn:state.turn,reason:'all'},players:[{...state.players[0],score:sum(pop)}],me:{...state.me,pop,lastPlacement:allocation.slice(),history:[...state.me.history,pop]}});
-   }else{
-    const turn=state.turn;
-    apply((await api(session.code+'/submit',{turn,allocation})).state);
-    if(state.turn===turn)note('제출했어요. 전원이 제출하거나 시간이 끝나면 진행돼요.');
-   }
+   if(needsPlacementNote(state.turn))askPlacementNote();
+   else await submitPlacement();
   }else if(action==='advance')await advance();
   else if(action==='force')await advance(true);
  }catch(error){note(error.message)}finally{pending=false}

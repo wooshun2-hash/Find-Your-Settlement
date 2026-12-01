@@ -23,10 +23,12 @@ try{
  const started=await (await call(path+'/advance',{turn:-1},host.key)).json();
  assert(started.state.deadline>Date.now());
  const a=Array(63).fill(0);a[22]=100;
- const next=await (await call(path+'/submit',{turn:0,allocation:a},student.key)).json();
+ const placementNote={tile:22,factor:'water',prediction:'grow',explanation:'물 가까이에서 농사를 지을 수 있어요.'};
+ const next=await (await call(path+'/submit',{turn:0,allocation:a,placementNote},student.key)).json();
  assert.equal(next.state.turn,1);
  assert.equal(next.state.lastAdvance.reason,'all');
  assert.equal(next.state.needsConfirm,true);
+ assert.deepEqual(next.state.me.lastPlacementNote,placementNote);
  assert.equal(next.state.deadline,null);
  const resumed=await (await call(path+'/confirm',{turn:1,eventTurn:0},student.key)).json();
  assert.equal(resumed.state.needsConfirm,false);

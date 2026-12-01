@@ -1,5 +1,5 @@
 
-import {ROUND_COUNT,DEFAULT_TURN_SECONDS,TURN_SECONDS,sum,empty,resolve,allocationOkay,alignPopulation} from './rules.mjs';
+import {ROUND_COUNT,DEFAULT_TURN_SECONDS,TURN_SECONDS,sum,empty,resolve,allocationOkay,alignPopulation,needsPlacementNote,placementNote} from './rules.mjs';
 import {assets} from './assets.mjs';
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const token=()=>crypto.randomUUID();
@@ -13,7 +13,8 @@ function view(room,key){
  const seen=host?room.hostSeenTurn:me.seenTurn;
  return {code:room.code,turn:room.turn,host,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,needsConfirm:(seen??-1)<revealed,
   waitingForConfirm:waitingForConfirm(room),confirmed:room.players.filter(p=>(p.seenTurn??-1)>=revealed).length,
-  me:me&&{id:me.id,pop:me.pop,draft:me.draft,history:me.history,lastPlacement:me.lastPlacement},
+  me:me&&{id:me.id,pop:me.pop,draft:me.draft,history:me.history,lastPlacement:me.lastPlacement,
+   placementNote:me.placementNote,lastPlacementNote:me.lastPlacementNote},
   players:room.players.map(p=>({id:p.id,name:p.name,score:sum(p.pop),ready:p.draft!==null})).sort((a,b)=>b.score-a.score)};
 }
 function newPlayer(n,name){return {id:n,key:token(),name,pop:empty(),draft:null,history:[]}}
@@ -23,7 +24,10 @@ function readRoom(row){
  for(const player of room.players){
   player.pop=alignPopulation(player.pop);
   player.draft=alignPopulation(player.draft);
-  if(active(room)&&player.draft&&!allocationOkay(player.draft,room.turn))player.draft=null;
+  if(active(room)&&player.draft&&!allocationOkay(player.draft,room.turn)){
+   player.draft=null;
+   player.placementNote=null;
+  }
   player.lastPlacement=alignPopulation(player.lastPlacement);
   player.history=player.history.map(alignPopulation);
  }
@@ -41,9 +45,11 @@ function finishTurn(room,reason,at){
  const submitted=room.players.filter(p=>p.draft!==null).length;
  for(const player of room.players){
   player.lastPlacement=player.draft??empty();
+  player.lastPlacementNote=player.draft?player.placementNote??null:null;
   player.pop=resolve(player.pop,player.lastPlacement,room.turn);
   player.history.push(player.pop);
   player.draft=null;
+  player.placementNote=null;
  }
  room.lastAdvance={turn:room.turn,reason,submitted};
  room.revealTurn=room.turn;
@@ -135,7 +141,11 @@ export function handler(store,now=Date.now){
       if(!current.me)fail('학생만 배치할 수 있어요.',403);
       if(current.needsConfirm||waitingForConfirm(room))fail('사건 확인이 끝난 뒤에 배치할 수 있어요.',409);
       if(!active(room)||!allocationOkay(body.allocation,room.turn))fail('이주민을 모두 배치해 주세요.');
-      room.players.find(p=>p.key===key).draft=body.allocation;
+      const explanation=needsPlacementNote(room.turn)?placementNote(body.placementNote,body.allocation):null;
+      if(needsPlacementNote(room.turn)&&!explanation)fail('이주민을 보낸 지역의 조건을 보고 배치 근거와 인구 예상을 남겨 주세요.');
+      const player=room.players.find(p=>p.key===key);
+      player.draft=body.allocation;
+      player.placementNote=explanation;
       if(room.players.every(p=>p.draft!==null))finishTurn(room,'all',at);
      }else{
       if(!current.host)fail('교사만 턴을 진행할 수 있어요.',403);
