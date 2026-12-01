@@ -178,13 +178,17 @@ export function details(i,t){
 export function settlementStyle(index,turn,count){
  if(count<=0)return null;
  const f=features[index];
+ const upland=f.hills||f.mountain;
  if(turn>=OIL_TURN&&f.oil)return {sprite:5,tone:'oil',title:f.coast?'석유 항구':'석유 산업 마을'};
  if(turn>=PORT_TURN&&f.coast)return turn>=CONTAINER_TURN
    ?{sprite:6,tone:'port',title:count>=100?'물류 항구 도시':'물류 항구 마을'}
    :{sprite:7,tone:'port',title:count>=100?'항구 도시':'항구 마을'};
- if(turn>=16&&count>=65)return {sprite:4,tone:'modern',title:count>=150?'현대 도시':'현대 소도시'};
+ if(turn>=16&&(count>=150||count>=65&&(f.mainRoute||f.metal)))return {sprite:4,tone:'modern',title:count>=150?'현대 도시':'현대 소도시'};
  if(turn>=10&&(f.metal||f.mainRoute))return {sprite:3,tone:'industry',title:count>=110?'산업 도시':'산업 마을'};
- if(turn>=5&&(f.hills||f.mountain))return {sprite:2,tone:'stone',title:'산지 마을'};
+ if(turn>=16)return upland?{sprite:11,tone:'modern-rural',title:'현대 산지 마을'}:{sprite:10,tone:'modern-rural',title:'현대 농촌'};
+ if(turn>=12)return {sprite:9,tone:'mechanized',title:upland?'근대 산지 마을':'기계화 농촌'};
+ if(turn>=5&&upland)return {sprite:2,tone:'stone',title:'산지 마을'};
+ if(turn>=7)return {sprite:8,tone:'tiled',title:count>=100?'기와집 농경 중심지':'기와집 농촌'};
  if(turn>=2)return {sprite:1,tone:'farm',title:count>=100?'농경 중심지':'농경 마을'};
  return {sprite:0,tone:'camp',title:'초기 정착지'};
 }

@@ -418,8 +418,11 @@ body:has(#app[data-screen="play"]) .mast{display:none}
 .town-preview strong,.town-preview div>span{display:block}
 .town-preview strong{font-size:.95rem}
 .town-preview div>span{font-size:.81rem;color:#f0e4c9;margin-top:2px}
-.town-art{width:67px;aspect-ratio:8/7;flex:none;background:url('/settlements.png') var(--sprite-x) var(--sprite-y)/400% 200% no-repeat}
+.town-art{width:67px;aspect-ratio:8/7;flex:none;background:url('/settlements.png') var(--sprite-x) var(--sprite-y)/400% 300% no-repeat}
 .town-farm{background:#394934;border-color:#7f905b}
+.town-tiled{background:#4e4236;border-color:#a18059}
+.town-mechanized{background:#3c4a3e;border-color:#859379}
+.town-modern-rural{background:#2c4843;border-color:#719891}
 .town-stone{background:#39464a;border-color:#758683}
 .town-industry,.town-oil{background:#4c3a33;border-color:#ac7856}
 .town-port,.town-modern{background:#2c4851;border-color:#6c9b9b}
