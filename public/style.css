@@ -142,6 +142,7 @@ h1,h2,h3,p{margin:0}
 .legend{display:inline-flex;gap:5px;align-items:center}
 .legend i{display:inline-block;width:11px;height:11px;border:1px solid #4a694646;border-radius:3px}
 .color-M{background:#9db1a0}.color-F{background:#adce75}.color-H{background:#81af6c}.color-R{background:#78c8bb}.color-C{background:#b4cc7c}.color-D{background:#f0c774}
+.color-MC{background:linear-gradient(135deg,#9db1a0 50%,#b4cc7c 50%)}
 .color-less{background:#ffdb76}.color-mid{background:#f5a747}.color-more{background:#df783f}
 .inspect{overflow:hidden}
 .site-head{display:flex;align-items:center;gap:9px;padding:12px 13px;border-bottom:1px solid #e6e9df}

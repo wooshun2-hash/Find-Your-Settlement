@@ -1,5 +1,5 @@
 
-import {phases,chapters,years,turnEvents,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,cells,empty,grant,details,sum,resolve,roadDevelopment,settlementStyle,isLowCoast} from '/rules.mjs';
+import {phases,chapters,years,turnEvents,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,terrainName,cells,empty,grant,details,sum,resolve,roadDevelopment,settlementStyle,isLowCoast} from '/rules.mjs';
 import {hasHarbor,paintMaps,settlementPoint} from '/cartography.mjs';
 
 const app=document.querySelector('#app');
@@ -90,6 +90,7 @@ function mapControls(interactive){
 function legend(turn){
  const land=mapMode==='terrain'
   ?Object.entries(terrain).map(([k,v])=>'<span class="legend"><i class="color-'+k+'"></i>'+v[0]+'</span>').join('')
+   +'<span class="legend"><i class="color-MC"></i>산지·해안</span>'
   :'<span class="legend"><i class="color-less"></i>1–29명</span><span class="legend"><i class="color-mid"></i>30–59명</span><span class="legend"><i class="color-more"></i>60명 이상</span>';
  const road=roadDevelopment(turn);
  const transport=[
@@ -100,7 +101,8 @@ function legend(turn){
  return land+transport;
 }
 function mapSurface(turn,pop,draft,interactive){
- const tiles=cells.map(({kind},i)=>{
+ const tiles=cells.map((cell,i)=>{
+   const {kind,landform}=cell;
    if(kind==='O')return '<div class="water-tile" aria-hidden="true"></div>';
    const active=interactive&&i===selected;
    const point=pop[i]?settlementPoint(i):null;
@@ -108,7 +110,7 @@ function mapSurface(turn,pop,draft,interactive){
    const counts=(pop[i]?'<b class="pop '+(point?'map-pin':'')+'" '+position+'>'+number(pop[i])+'</b>':'')
        +(draft[i]?'<b class="planned">+'+draft[i]+'</b>':'');
    const appearance=settlementStyle(i,turn,pop[i]);
-   const label=coord(i)+' '+nameAt(i)+', 인구 '+pop[i]+'명'+(appearance?', '+appearance.title:'')
+   const label=coord(i)+' '+nameAt(i)+(landform!==kind?', '+terrainName(cell):'')+', 인구 '+pop[i]+'명'+(appearance?', '+appearance.title:'')
        +(turn>=HARBOR_TURN&&hasHarbor(i)?', 항구 있음':'')+(draft[i]?', 새로 배치 '+draft[i]+'명':'');
    return interactive
      ?`<button type="button" class="tile ${active?'selected':''}" data-cell="${i}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${active}"><span class="coord" aria-hidden="true">${coord(i)}</span>${counts}</button>`
@@ -128,12 +130,14 @@ function scale(label,n,symbol){
  return `<div class="factor"><span class="factor-name"><span aria-hidden="true">${symbol}</span> ${label}</span><span class="dots" aria-label="${n} / 5">${Array.from({length:5},(_,i)=>'<i class="'+(i<n?'lit':'')+'"></i>').join('')}</span><strong>${n}<small>/5</small></strong></div>`;
 }
 function inspector(t,pop){
+ const {kind,landform}=cells[selected];
  const d=details(selected,t-1);
  const town=settlementStyle(selected,t-1,pop[selected]);
- const remaining=grant(t)-sum(allocation);
+ const budget=grant(t);
+ const remaining=budget-sum(allocation);
  const waiting=state.waitingForConfirm;
  return `<section class="card inspect">
-  <div class="site-head"><div class="site-icon color-${cells[selected].kind}" aria-hidden="true">${icon[cells[selected].kind]}</div>
+  <div class="site-head"><div class="site-icon color-${kind===landform?kind:landform+kind}" aria-hidden="true">${icon[landform]}</div>
    <div><div class="site-meta">${coord(selected)} · ${d.climate}${nameAt(selected)===d.land?'':' · '+d.land}</div><h2 id="map-panel-title">${nameAt(selected)}</h2></div>
    ${panelClose()}
   </div>
@@ -144,11 +148,9 @@ function inspector(t,pop){
      <div class="factor resource"><span class="factor-name">◆ &nbsp;자원</span><strong>${d.resource}</strong></div>
   </div>
   <div class="allocation">
-  ${grant(t)?`
     <div class="allocation-top"><div><h3>이주민 배치</h3><p>이 칸에 <strong>${allocation[selected]}명</strong> 배치 · 현재 ${number(pop[selected])}명 정착</p></div><div class="remaining"><strong>${remaining}</strong><small>명 남음</small></div></div>
-    <progress value="${sum(allocation)}" max="${grant(t)}" aria-label="배치 진행"></progress>
+    <progress value="${sum(allocation)}" max="${budget}" aria-label="배치 진행"></progress>
     <div class="steppers">${btn('−10','amount:-10','button secondary',!waiting&&allocation[selected]?'':'disabled')}${btn('+10','amount:10','button secondary',!waiting&&remaining?'':'disabled')}${btn('+20','amount:20','button secondary',!waiting&&remaining?'':'disabled')}${btn('전부 배치','all','button secondary',!waiting&&remaining?'':'disabled')}</div>
-  `:'<h3>이번 턴은 인구가 어떻게 달라질까요?</h3><p>준비를 마치면 어떤 일이 생겼는지 볼 수 있어요.</p>'}
   </div>
  </section>`;
 }
@@ -157,7 +159,7 @@ function submitButton(t){
  const submitted=me?.ready&&allocation.every((n,i)=>n===(state.me.draft?.[i]??0));
  const waiting=state.waitingForConfirm;
  const remaining=grant(t)-sum(allocation);
- return btn(waiting?'확인 대기':submitted?'✓ 제출 완료':remaining?remaining+'명 배치 남음':solo?'턴 확정':me?.ready?'수정 제출':grant(t)?'배치 제출':'준비 완료','submit','button primary map-submit',remaining||submitted||waiting?'disabled':'');
+ return btn(waiting?'확인 대기':submitted?'✓ 제출 완료':remaining?remaining+'명 배치 남음':solo?'턴 확정':me?.ready?'수정 제출':'배치 제출','submit','button primary map-submit',remaining||submitted||waiting?'disabled':'');
 }
 function panelClose(){
  return btn('×','panel-close','close map-close','aria-label="지도 창 닫기"');
@@ -270,7 +272,7 @@ function gameplay(){
   ${solo?'':liveRanking()}
   ${mapPanel?mapWindow(t,pop):''}
   <footer class="map-dock">
-   <div class="map-turn"><span>${grant(t)?'새 이주민 '+grant(t)+'명':'인구 변화 관찰'}</span><small>턴 마감 후 사건 ${turnEvents(t).length}개 공개</small></div>
+   <div class="map-turn"><span>새 이주민 ${grant(t)}명</span><small>턴 마감 후 사건 ${turnEvents(t).length}개 공개</small></div>
    <div class="map-actions">
     ${mapPanelButton(host?'턴 진행':'지역·배치',host?'host':'inspect')}
     ${lastEvent()>=0?btn('지난 사건','event-open','map-action'):''}
@@ -391,7 +393,7 @@ function dialog(title,body){
 function playerRules(){
  return `<ol class="instructions">
   <li><strong>살 곳 고르기</strong> · 지도를 눌러 물과 지형 같은 자연환경, 교통과 일자리 같은 인문환경을 비교하세요.</li>
-  <li><strong>이주민 보내기</strong> · 첫 턴의 100명을 원하는 타일에 나눠 배치한 뒤 제출하세요. 이주민이 없는 턴에는 준비 완료를 누르세요.</li>
+  <li><strong>이주민 보내기</strong> · 첫 턴에는 100명, 이후 매 턴에는 40명을 원하는 타일에 나눠 배치한 뒤 제출하세요.</li>
   <li><strong>시대 변화 살피기</strong> · 매 턴이 끝나면 사건 2~3개가 공개돼요. 사건에 따라 일자리와 교통이 달라지고, 주민이 늘거나 다른 지역으로 옮겨요.</li>
   <li><strong>우리 나라 키우기</strong> · 24턴이 끝났을 때 아르카 대륙에 정착한 인구가 가장 많은 나라가 1위예요.</li>
  </ol>`;
@@ -437,6 +439,7 @@ function apply(next){
  const changed=previous?.turn!==next.turn;
  if(changed){
   allocation=next.me?.draft?.slice()??empty();
+  mapPanel=null;
   eventOpen=Boolean(next.needsConfirm);
   delete roundDialog.dataset.turn;
   if(forceTurn!==null){
@@ -595,7 +598,7 @@ document.addEventListener('click',async event=>{
   else if(action==='panel-close')closeMapPanel();
   else if(action==='map'){mapMode=arg;render()}
   else if(action==='grid'){showGrid=!showGrid;render()}
-  else if(action==='event-open'){eventOpen=true;paintEvent()}
+  else if(action==='event-open'){mapPanel=null;eventOpen=true;render()}
   else if(action==='event-confirm')await confirmEvent();
   else if(action==='open-planning')apply((await api(session.code+'/open',{turn:state.turn})).state);
   else if(action==='amount'||action==='all'){

@@ -23,6 +23,7 @@ function readRoom(row){
  for(const player of room.players){
   player.pop=alignPopulation(player.pop);
   player.draft=alignPopulation(player.draft);
+  if(active(room)&&player.draft&&!allocationOkay(player.draft,room.turn))player.draft=null;
   player.lastPlacement=alignPopulation(player.lastPlacement);
   player.history=player.history.map(alignPopulation);
  }

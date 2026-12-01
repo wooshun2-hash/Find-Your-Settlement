@@ -50,8 +50,9 @@ export function roadDevelopment(turn){
 
 const rows=['OOOMMOOOO','OOMMMHHOO','OCFFRRHCC','OCHFRFFCO','OCHHRFDDC','OOCRRFDCO','OOOCCOOOO'];
 export const terrain={M:['산지','▲',1,1],F:['평야','·',2,4],H:['구릉','⌃',1,3],R:['강 유역','≋',5,4],C:['해안','◒',2,3],D:['사막','◌',0,0]};
-export const cells=rows.flatMap((row,y)=>[...row].map((kind,x)=>({kind,x,y})));
-export const grant=t=>t===0?100:t%2===0&&t<ROUND_COUNT?40:0;
+export const cells=rows.flatMap((row,y)=>[...row].map((kind,x)=>({kind,x,y,landform:x===1&&y===3?'M':kind})));
+export const terrainName=({kind,landform})=>kind===landform?terrain[kind][0]:terrain[landform][0]+'·'+terrain[kind][0];
+export const grant=t=>t===0?100:t>0&&t<ROUND_COUNT?40:0;
 export const sum=a=>a.reduce((x,y)=>x+y,0);
 export const empty=()=>cells.map(()=>0);
 const relocated={5:4,16:25,53:44,56:57,59:58};
@@ -65,11 +66,11 @@ export function alignPopulation(pop){
  }
  return aligned;
 }
-function cellFeatures({kind,x,y},i){
+function cellFeatures({kind,landform,x,y},i){
  const coast=kind==='C';
  const plain=kind==='F';
  const hills=kind==='H';
- const mountain=kind==='M';
+ const mountain=landform==='M';
  const desert=kind==='D';
  const river=kind==='R';
  const irrigated=cells.some(c=>c.kind==='R'&&Math.abs(x-c.x)+Math.abs(y-c.y)<=1);
@@ -124,9 +125,10 @@ export function turnEvents(turn){
 }
 const limit=(n,low=0,high=5)=>Math.max(low,Math.min(high,n));
 export function details(i,t){
- const {kind}=cells[i];
+ const cell=cells[i];
+ const {kind,landform}=cell;
  if(kind==='O')return null;
- const [land,icon,baseWater,landScore]=terrain[kind];
+ const [,icon,baseWater,landScore]=terrain[landform];
  const f=features[i];
  const climate=f.north?'서늘함':f.desert?'건조함':f.south?'따뜻함':'온화함';
  let water=baseWater, transit=0, jobs=0, shock=0, growth=0, space=0;
@@ -170,8 +172,8 @@ export function details(i,t){
  const baseline=limit((natural-5)*.047+(transit+jobs)*(t>=10?.061:.037)+growth,-.48,.56);
  const rate=limit(baseline+shock,-.48,.56);
  const capacity=235+transit*10+jobs*14+water*8+(t>=7&&f.plain?55:0)+space;
- const resource=f.oil&&t>=OIL_TURN?'석유':f.metal?'광물':f.coast?'수산물':f.desert?'모래·암석':landScore>=4?'농경지':'목재';
- return {land,icon,climate,water,resource,transit,jobs,rate,capacity};
+ const resource=f.oil&&t>=OIL_TURN?'석유':f.metal&&f.coast?'광물·수산물':f.metal?'광물':f.coast?'수산물':f.desert?'모래·암석':landScore>=4?'농경지':'목재';
+ return {land:terrainName(cell),icon,climate,water,resource,transit,jobs,rate,capacity};
 }
 export function settlementStyle(index,turn,count){
  if(count<=0)return null;
