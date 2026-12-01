@@ -31,9 +31,19 @@ export const DEFAULT_TURN_SECONDS=120;
 export const TURN_SECONDS=[60,120,180];
 export const RAIL_TURN=11;
 export const HIGH_SPEED_TURN=19;
+export const HARBOR_TURN=4;
 export const PORT_TURN=8;
 export const OIL_TURN=13;
 export const CONTAINER_TURN=15;
+const roadStages=[
+ {turn:3,id:'dirt',label:'흙길'},
+ {turn:7,id:'brick',label:'벽돌길(가도)'},
+ {turn:13,id:'asphalt',label:'아스팔트길'},
+ {turn:19,id:'highway',label:'고속도로'}
+];
+export function roadDevelopment(turn){
+ return roadStages.findLast(stage=>turn>=stage.turn)??null;
+}
 
 const rows=['OOOMMOOOO','OOMMMHHOO','OCFFRRHCC','OCHFRFFCO','OCHHRFDDC','OOCRRFDCO','OOOCCOOOO'];
 export const terrain={M:['산지','▲',1,1],F:['평야','·',2,4],H:['구릉','⌃',1,3],R:['강 유역','≋',5,4],C:['해안','◒',2,3],D:['사막','◌',0,0]};
@@ -108,14 +118,15 @@ export function details(i,t){
 export function settlementStyle(index,turn,count){
  if(count<=0)return null;
  const f=features[index];
- if(turn>=OIL_TURN&&f.oil)return {sprite:5,title:f.coast?'석유 항구':'석유 마을'};
+ if(turn>=OIL_TURN&&f.oil)return {sprite:5,tone:'oil',title:f.coast?'석유 항구':'석유 산업 마을'};
  if(turn>=PORT_TURN&&f.coast)return turn>=CONTAINER_TURN
-   ?{sprite:6,title:'물류 항구'}:{sprite:7,title:'항구 마을'};
- if(turn>=16)return {sprite:4,title:count>=150?'현대 도시':'현대 마을'};
- if(turn>=10&&(f.metal||f.mainRoute))return {sprite:3,title:'산업 마을'};
- if(turn>=5&&(f.hills||f.mountain))return {sprite:2,title:'산지 마을'};
- if(turn>=2)return {sprite:1,title:'농경 마을'};
- return {sprite:0,title:'초기 정착지'};
+   ?{sprite:6,tone:'port',title:count>=100?'물류 항구 도시':'물류 항구 마을'}
+   :{sprite:7,tone:'port',title:count>=100?'항구 도시':'항구 마을'};
+ if(turn>=16&&count>=65)return {sprite:4,tone:'modern',title:count>=150?'현대 도시':'현대 소도시'};
+ if(turn>=10&&(f.metal||f.mainRoute))return {sprite:3,tone:'industry',title:count>=110?'산업 도시':'산업 마을'};
+ if(turn>=5&&(f.hills||f.mountain))return {sprite:2,tone:'stone',title:'산지 마을'};
+ if(turn>=2)return {sprite:1,tone:'farm',title:count>=100?'농경 중심지':'농경 마을'};
+ return {sprite:0,tone:'camp',title:'초기 정착지'};
 }
 export function resolve(pop,allocation,t){
  const base=pop.map((n,i)=>n+allocation[i]);
