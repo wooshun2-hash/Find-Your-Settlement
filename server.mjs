@@ -7,6 +7,32 @@ const OFFLINE_MS=15000;
 const token=()=>crypto.randomUUID();
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Atlas-Time':String(Date.now())}});
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status})};
+const enErrors={
+ '이 방에 먼저 입장해 주세요.':'Please join this room first.',
+ '방 코드나 접속 상태를 확인해 주세요.':'Please check the room code or your connection.',
+ '요청이 몰렸어요. 한 번 더 눌러 주세요.':'Too many requests at once. Please try again.',
+ '턴 시간은 1분, 2분, 3분 중에 골라 주세요.':'Please choose a turn time of 1, 2, or 3 minutes.',
+ '방을 만들 수 없어요. 잠시 뒤 다시 시도해 주세요.':'Could not create a room. Please try again shortly.',
+ '지원하지 않는 요청이에요.':'Unsupported request.',
+ '입력 내용을 확인해 주세요.':'Please check your input.',
+ '이미 시작한 방이에요. 연결이 끊긴 탐험대 목록에서 본인 나라를 눌러 다시 입장해 주세요.':'This room has already started. Select your nation from the disconnected list to rejoin.',
+ '나라 이름을 1~14자로 입력해 주세요.':'Please enter a nation name (1–14 characters).',
+ '이 방은 40명까지 입장할 수 있어요.':'This room can hold up to 40 teams.',
+ '이미 사용 중인 나라 이름이에요.':'That nation name is already taken.',
+ '해당 탐험대를 찾을 수 없어요.':'That team could not be found.',
+ '이미 접속 중인 탐험대예요. 잠시 뒤 다시 확인해 주세요.':'That team is currently online. Please check again in a moment.',
+ '이미 턴이 바뀌었어요. 화면을 확인해 주세요.':'The turn has already advanced. Please check your screen.',
+ '새로운 사건이 열렸어요.':'A new event has already opened.',
+ '교사만 다음 턴을 열 수 있어요.':'Only the teacher can open the next turn.',
+ '사건을 확인한 뒤 다음 턴을 열 수 있어요.':'Please confirm the event before opening the next turn.',
+ '학생만 배치할 수 있어요.':'Only students can place settlers.',
+ '사건 확인이 끝난 뒤에 배치할 수 있어요.':'Please wait until event confirmation is finished.',
+ '이주민을 모두 배치해 주세요.':'Please place all settlers before submitting.',
+ '교사만 턴을 진행할 수 있어요.':'Only the teacher can advance the turn.',
+ '사건을 확인한 뒤 진행할 수 있어요.':'Please confirm the event before advancing.',
+ '진행할 수 없는 상태예요.':'Cannot advance in the current state.',
+ '서버 연결을 확인해 주세요.':'Please check the server connection.'
+};
 const isOffline=(player,at)=>(at-(player.lastSeen??0))>=OFFLINE_MS;
 function view(room,key,at=Date.now()){
  const me=room.players.find(p=>p.key===key);
@@ -86,8 +112,10 @@ export function handler(store,now=Date.now){
  return async request=>{
   const url=new URL(request.url);
   const key=request.headers.get('Authorization')?.replace(/^Bearer /,'');
+  const en=(request.headers.get('X-Atlas-Lang')||url.searchParams.get('lang')||'').toLowerCase()==='en';
   if(!url.pathname.startsWith('/api/')){
-   const asset=assets[url.pathname==='/'?'/index.html':url.pathname];
+   const path=url.pathname==='/'?'/index.html':(url.pathname==='/en'||url.pathname==='/en/')?'/en.html':url.pathname;
+   const asset=assets[path];
    return asset?new Response(asset[1],{headers:{'Content-Type':asset[0],'X-Content-Type-Options':'nosniff'}}):new Response('Not found',{status:404});
   }
   try{
@@ -191,7 +219,8 @@ export function handler(store,now=Date.now){
    fail('요청이 몰렸어요. 한 번 더 눌러 주세요.',503);
   }catch(error){
    if(!error.status)console.error(error);
-   return json({error:error.status?error.message:'서버 연결을 확인해 주세요.'},error.status??500);
+   const raw=error.status?error.message:'서버 연결을 확인해 주세요.';
+   return json({error:en?(enErrors[raw]||raw):raw},error.status??500);
   }
  };
 }

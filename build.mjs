@@ -4,8 +4,10 @@ import {mkdir,writeFile,readFile,copyFile} from 'node:fs/promises';
 await mkdir('dist/server',{recursive:true});
 const files={
  '/index.html':['text/html; charset=utf-8','public/index.html'],
+ '/en.html':['text/html; charset=utf-8','public/en.html'],
  '/style.css':['text/css; charset=utf-8','public/style.css'],
  '/app.mjs':['text/javascript; charset=utf-8','public/app.mjs'],
+ '/i18n.mjs':['text/javascript; charset=utf-8','public/i18n.mjs'],
  '/cartography.mjs':['text/javascript; charset=utf-8','public/cartography.mjs'],
  '/terrain-mask.mjs':['text/javascript; charset=utf-8','public/terrain-mask.mjs'],
  '/rules.mjs':['text/javascript; charset=utf-8','rules.mjs']
