@@ -1,7 +1,7 @@
 
 import assert from 'node:assert/strict';
 import {handler} from './dist/server/index.js';
-import {empty,grant,ROUND_COUNT,details,settlementStyle,years,turnEvents,HARBOR_TURN,SEA_LEVEL_TURN,cells,isLowCoast,resolve,sum,needsPlacementNote,eventPopulationChanges} from './rules.mjs';
+import {empty,grant,ROUND_COUNT,details,settlementStyle,years,turnEvents,HARBOR_TURN,SEA_LEVEL_TURN,cells,isLowCoast,resolve,sum,eventPopulationChanges} from './rules.mjs';
 
 let clock=1_800_000_000_000;
 const rows=new Map();
@@ -21,9 +21,7 @@ function plan(turn,index=22){
  return allocation;
 }
 function submission(turn,tile=22){
- const allocation=plan(turn,tile);
- const placementNote=needsPlacementNote(turn)?{tile,factor:'water',prediction:'grow',explanation:'물과 농경지가 가까워 인구가 늘 것으로 생각합니다.'}:null;
- return {turn,allocation,placementNote};
+ return {turn,allocation:plan(turn,tile)};
 }
 async function confirm(turn,key){return (await call(code+'/confirm',{turn,eventTurn:turn-1},key)).state}
 
@@ -37,14 +35,12 @@ const {state:start}=await call(code+'/advance',{turn:-1},host.key);
 assert.equal(start.deadline,clock+60000);
 assert.equal(start.lastAdvance,null);
 await call(code+'/submit',{turn:0,allocation:empty()},river.key,400);
-await call(code+'/submit',{turn:0,allocation:plan(0)},river.key,400);
-await call(code+'/submit',{...submission(0),placementNote:{...submission(0).placementNote,tile:42}},river.key,400);
 const concurrent=await Promise.all([call(code+'/submit',submission(0),river.key),call(code+'/submit',submission(0,42),desert.key)]);
 assert.equal(concurrent.filter(({state})=>state.turn===1).length,1);
 const opened=await call(code,null,host.key);
 assert.deepEqual(opened.lastAdvance,{turn:0,reason:'all',submitted:2});
 assert.equal((await call(code,null,river.key)).me.lastPlacement[22],100);
-assert.deepEqual((await call(code,null,river.key)).me.lastPlacementNote,submission(0).placementNote);
+assert.equal((await call(code,null,river.key)).me.lastPlacementNote,null);
 assert.equal((await call(code,null,host.key)).players.some(player=>player.lastPlacementNote),false);
 assert.equal(opened.players.filter(p=>p.ready).length,0);
 assert.equal(opened.deadline,null);
@@ -94,7 +90,7 @@ for(let turn=3;turn<ROUND_COUNT;turn++){
 const final=await call(code,null,river.key);
 assert.equal(final.me.history.length,24);
 assert.equal(sum(final.me.lastPlacement),40);
-assert.deepEqual(final.me.lastPlacementNote,submission(23).placementNote);
+assert.equal(final.me.lastPlacementNote,null);
 assert.deepEqual(Array.from({length:ROUND_COUNT},(_,turn)=>grant(turn)),[100,...Array(ROUND_COUNT-1).fill(40)]);
 assert.equal(final.turn,24);
 assert.equal(final.deadline,null);
@@ -144,10 +140,29 @@ for(const [i,cell] of cells.entries()){
 }
 
 const back=await call('create',{turnSeconds:180},null,201);
-await call(back.state.code+'/join',{name:'돌아온 탐험대'});
+const p1=await call(back.state.code+'/join',{name:'돌아온 탐험대'});
+const p2=await call(back.state.code+'/join',{name:'계속 접속중'});
 await call(back.state.code+'/advance',{turn:-1},back.key);
+// Initially both players are online -> disconnected list is empty
+const disc0=await call(back.state.code+'/disconnected',null,null);
+assert.equal(disc0.started,true);
+assert.equal(disc0.disconnected.length,0);
+// Online player cannot be hijacked via rejoin
+await call(back.state.code+'/rejoin',{playerId:p1.state.me.id},null,409);
+// p1 departs (closes tab) -> immediately appears in disconnected list
+await call(back.state.code+'/depart',{},p1.key);
+const disc1=await call(back.state.code+'/disconnected',null,null);
+assert.deepEqual(disc1.disconnected.map(p=>p.name),['돌아온 탐험대']);
+// p1 rejoins by clicking their name -> gets a fresh key and old key is invalidated
+const rejoined=await call(back.state.code+'/rejoin',{playerId:p1.state.me.id},null);
+assert.notEqual(rejoined.key,p1.key);
+assert.equal(rejoined.state.me.id,p1.state.me.id);
+await call(back.state.code,null,p1.key,403);
+// After advancing clock past timeout, offline detection also catches silent drops
 clock+=180000*3;
+const disc2=await call(back.state.code+'/disconnected',null,null);
+assert.equal(disc2.disconnected.length,2);
 const pause=await call(back.state.code,null,back.key);
 assert.equal(pause.turn,1);assert.equal(pause.deadline,null);assert.equal(pause.waitingForConfirm,true);
-console.log('Passed: 24 rounds, all-ready and timeout reveal, confirmation barrier, teacher override, offline pause, and town styles');
+console.log('Passed: 24 rounds, all-ready and timeout reveal, confirmation barrier, teacher override, offline pause, disconnect/rejoin flow, and town styles');
 
