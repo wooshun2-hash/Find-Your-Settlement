@@ -1,0 +1,18 @@
+{
+  "name": "settlement-game",
+  "main": "dist/server/index.js",
+  "compatibility_date": "2026-12-02",
+  "routes": [
+    {
+      "pattern": "social-village.chubbyedu.com",
+      "custom_domain": true
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "settlement-atlas-classroom",
+      "database_id": "4d42a8d8-23cf-482f-a014-0fd566c19600"
+    }
+  ]
+}
