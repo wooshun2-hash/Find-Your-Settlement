@@ -101,7 +101,7 @@ export const AIRPORT_ROAD_TILES=Object.freeze([32,23]);
 export const MINE_SITES=Object.freeze({12:[448,180],38:[323,515]});
 export const DAM_SITE=Object.freeze([615,516]);
 export const AIRPORT_SITE=Object.freeze([866,420]);
-export const AIRPORT_ROAD=Object.freeze([[866,410],[842,389],[795,387],[747,386],[725,366],[710,330]]);
+export const AIRPORT_ROAD=Object.freeze([[856,442],[835,442],[807,434],[782,421],[746,420],[719,405],[708,382],[707,353],[710,330]]);
 const adjacent=(a,b)=>Math.abs(cells[a].x-cells[b].x)+Math.abs(cells[a].y-cells[b].y)===1;
 export const DAM_SERVICE_TILES=Object.freeze(cells.flatMap((cell,i)=>cell.kind!=='O'&&(i===DAM_TILE||adjacent(i,DAM_TILE))?[i]:[]));
 export const AIRPORT_SERVICE_TILES=Object.freeze(cells.flatMap((cell,i)=>cell.kind==='F'&&(i===AIRPORT_TILE||adjacent(i,AIRPORT_TILE))?[i]:[]));
