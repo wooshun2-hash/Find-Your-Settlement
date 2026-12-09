@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {roomQR,roomQRPath} from './public/room-qr.mjs';
+const url='https://social-village.chubbyedu.com/?room=ABC234';
+const matrix=roomQR(url);
+assert.equal(matrix.length,37);
+assert(matrix.every(r=>r.length===37));
+const hash=createHash('sha256').update(matrix.flat().map(Number).join('')).digest('hex');
+assert.equal(hash,'5199c530ceb5043862fdf276fae01d9dab0f6b5eda1a590af93859f3dc50f19c');
+assert.notEqual(roomQRPath(url),roomQRPath(url.replace('ABC234','DEF567')));
+assert(roomQRPath('https://social-village.chubbyedu.com/en?room=ABC234'));
+assert(roomQR('x'.repeat(106)));assert.equal(roomQR('x'.repeat(107)),null);
+console.log('QR matrix matches independent standard reference; room-specific URLs verified.');

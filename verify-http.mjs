@@ -16,7 +16,7 @@ try{
   return r;
  }
  assert.match(await (await call('/')).text(),/정착지를 찾아라/);
- for(const path of ['/style.css','/app.mjs','/rules.mjs','/playfield.jpg','/settlements.png'])await call(path);
+ for(const path of ['/style.css','/app.mjs','/rules.mjs','/room-qr.mjs','/playfield.jpg','/settlements.png'])await call(path);
  const host=await (await call('/api/create',{turnSeconds:60})).json();
  const path='/api/'+host.state.code;
  const student=await (await call(path+'/join',{name:'별빛 탐험대'})).json();
@@ -28,15 +28,17 @@ try{
  assert.equal(next.state.turn,1);
  assert.equal(next.state.lastAdvance.reason,'all');
  assert.equal(next.state.needsConfirm,true);
- assert.deepEqual(next.state.me.lastPlacementNote,placementNote);
+ assert.equal(next.state.me.lastPlacementNote,null);
  assert.equal(next.state.deadline,null);
- const resumed=await (await call(path+'/confirm',{turn:1,eventTurn:0},student.key)).json();
+ const forbidden=await fetch(origin+path+'/confirm',{method:'POST',headers:{Authorization:'Bearer '+student.key},body:JSON.stringify({turn:1,eventTurn:0})});
+ assert.equal(forbidden.status,403);
+ const resumed=await (await call(path+'/confirm',{turn:1,eventTurn:0},host.key)).json();
  assert.equal(resumed.state.needsConfirm,false);
  assert(resumed.state.deadline>Date.now());
  const reply=await call(path,null,student.key);
  assert(Number(reply.headers.get('X-Atlas-Time'))>0);
  const state=await reply.json();
- assert.equal(state.turn,1);assert(state.players[0].score>100);
+ assert.equal(state.turn,1);assert.equal(state.needsConfirm,false);assert(state.players[0].score>100);
  console.log('Passed: HTTP, SQLite, session access, image asset, server clock, round automatic advance');
 }finally{server.kill()}
 
