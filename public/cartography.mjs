@@ -467,10 +467,18 @@ function drawMine(ctx,[x,y],index){
  ctx.save();ctx.translate(x,y);
  // A small excavated bench blends into the actual hillside; no opaque backing plate.
  softShadow(ctx,4,9,28,15);
- const earth=ctx.createRadialGradient(-4,1,3,0,3,26);
- earth.addColorStop(0,'#9c8b6bbd');earth.addColorStop(.68,'#7f7356a8');earth.addColorStop(1,'#7a795400');
- ellipse(ctx,earth,0,4,26,16);
- grit(ctx,index*29,0,3,23,13,120,['#b8a37c8c','#5d574780','#817458a0','#d0bb8b70']);
+ // Irregular scree and cut ground follow the slope rather than forming a round decal.
+ const cut=[[-24,5],[-20,-6],[-14,-10],[-7,-13],[4,-12],[11,-6],[19,-7],[27,2],[22,11],[17,18],[8,22],[-2,15],[-14,12]];
+ ctx.save();trace(ctx,cut);ctx.closePath();ctx.clip();
+ const earth=ctx.createRadialGradient(-5,0,2,0,4,29);
+ earth.addColorStop(0,'#a79a79b0');earth.addColorStop(.55,'#80725390');earth.addColorStop(1,'#716b4900');
+ ellipse(ctx,earth,0,4,30,23);
+ grit(ctx,index*29,0,3,26,19,155,['#b8a37c90','#5d574780','#817458a0','#d0bb8b70']);
+ ctx.restore();
+ for(const [xx,yy,size] of [[-20,7,3],[-14,11,2],[-6,13,2.4],[15,20,3],[21,15,2.5],[23,5,2]]){
+  polygon(ctx,'#666858',[[xx-size,yy],[xx,yy-size],[xx+size,yy-.5],[xx+size*.3,yy+size*.55]]);
+  stroke(ctx,'#a49a7a9c',.6,[[xx-size,yy],[xx,yy-size],[xx+size,yy-.5]]);
+ }
  // Cut rock face with strata, retaining timbers, and a recessed arched portal.
  const rock=shade(ctx,-19,-18,12,13,[[0,'#b4aa90'],[.32,'#8d8876'],[.7,'#676456'],[1,'#4b5145']]);
  polygon(ctx,rock,[[-20,3],[-19,-7],[-12,-15],[-4,-18],[5,-15],[11,-9],[13,5],[3,9],[-13,8]]);
