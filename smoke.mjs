@@ -49,10 +49,15 @@ assert.equal(opened.waitingForConfirm,true);
 await call(code+'/advance',{turn:0},host.key,409);
 await call(code+'/submit',{turn:1,allocation:plan(1)},river.key,409);
 await call(code+'/open',{turn:1},host.key,409);
-await confirm(1,host.key);
-assert.equal((await confirm(1,river.key)).deadline,null);
+await call(code+'/confirm',{turn:1,eventTurn:0},river.key,403);
 await call(code+'/open',{turn:1},river.key,403);
-const firstResume=await confirm(1,desert.key);
+assert.equal((await call(code,null,desert.key)).needsConfirm,true);
+const firstResume=await confirm(1,host.key);
+assert.equal((await call(code,null,river.key)).needsConfirm,false);
+assert.equal((await call(code,null,desert.key)).needsConfirm,false);
+clock+=1000;
+assert.equal((await confirm(1,host.key)).deadline,clock+59000);
+clock-=1000;
 assert.equal(firstResume.deadline,clock+60000);
 assert.equal(firstResume.waitingForConfirm,false);
 const oldRow=rows.get(code);
@@ -67,11 +72,11 @@ const {state:teacher}=await call(code+'/advance',{turn:1},host.key);
 assert.deepEqual(teacher.lastAdvance,{turn:1,reason:'teacher',submitted:1});
 assert.equal(teacher.turn,2);
 assert.equal(sum((await call(code,null,river.key)).me.lastPlacement),40);
-await confirm(2,host.key);
-const {state:override}=await call(code+'/open',{turn:2},host.key);
-assert.equal(override.deadline,clock+60000);
 await call(code+'/submit',{turn:2,allocation:plan(2)},river.key,409);
-await confirm(2,river.key);
+const override=await confirm(2,host.key);
+assert.equal(override.deadline,clock+60000);
+await call(code+'/open',{turn:2},host.key,409);
+assert.equal((await call(code,null,river.key)).needsConfirm,false);
 await call(code+'/submit',{turn:2,allocation:plan(2)},river.key);
 clock=override.deadline;
 const pastDeadline=await Promise.all([call(code,null,river.key),call(code,null,host.key)]);
@@ -83,7 +88,8 @@ for(const state of pastDeadline){
 }
 await call(code+'/submit',{turn:2,allocation:plan(2,42)},desert.key,409);
 for(let turn=3;turn<ROUND_COUNT;turn++){
- await Promise.all([confirm(turn,river.key),confirm(turn,desert.key)]);
+ await confirm(turn,host.key);
+ assert.equal((await call(code,null,river.key)).needsConfirm,false);
  const updates=await Promise.all([call(code+'/submit',submission(turn),river.key),call(code+'/submit',submission(turn,42),desert.key)]);
  assert.equal(updates.find(({state})=>state.turn===turn+1).state.lastAdvance.reason,'all');
 }
@@ -95,7 +101,10 @@ assert.deepEqual(Array.from({length:ROUND_COUNT},(_,turn)=>grant(turn)),[100,...
 assert.equal(final.turn,24);
 assert.equal(final.deadline,null);
 assert.equal(final.needsConfirm,true);
-assert.equal((await confirm(24,river.key)).needsConfirm,false);
+await call(code+'/confirm',{turn:24,eventTurn:23},river.key,403);
+assert.equal((await confirm(24,host.key)).needsConfirm,false);
+assert.equal((await call(code,null,river.key)).needsConfirm,false);
+assert.equal((await call(code,null,desert.key)).needsConfirm,false);
 assert(final.players[0].score>=final.players[1].score);
 assert(details(42,13).jobs>details(42,12).jobs);
 assert(details(22,2).rate<0);
@@ -164,5 +173,10 @@ const disc2=await call(back.state.code+'/disconnected',null,null);
 assert.equal(disc2.disconnected.length,2);
 const pause=await call(back.state.code,null,back.key);
 assert.equal(pause.turn,1);assert.equal(pause.deadline,null);assert.equal(pause.waitingForConfirm,true);
-console.log('Passed: 24 rounds, all-ready and timeout reveal, confirmation barrier, teacher override, offline pause, disconnect/rejoin flow, and town styles');
+await call(back.state.code+'/confirm',{turn:1,eventTurn:0},rejoined.key,403);
+const resumed=await call(back.state.code+'/confirm',{turn:1,eventTurn:0},back.key);
+assert.equal(resumed.state.waitingForConfirm,false);
+assert.equal(resumed.state.deadline,clock+180000);
+assert.equal((await call(back.state.code,null,rejoined.key)).needsConfirm,false);
+console.log('Passed: 24 rounds, teacher-only confirmation, simultaneous release, duplicate confirmation, final event, offline team release, disconnect/rejoin flow, and town styles');
 
