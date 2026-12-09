@@ -13,6 +13,8 @@ jobs:
         with:
           node-version: 22
       - run: node --check public/app.mjs
+      - run: node --check public/cartography.mjs
+      - run: node infrastructure-test.mjs
       - run: node qr-test.mjs
       - run: node build.mjs
       - run: node smoke.mjs

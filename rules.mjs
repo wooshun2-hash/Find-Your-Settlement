@@ -11,13 +11,13 @@ export const phases=[
  ['농업 변화','농법 개선','농기구와 농법이 발달해 평야에서 더 많은 사람이 살 수 있어요.','인문환경','🌾'],
  ['도시의 형성','항구 시장 성장','동쪽 항구의 교역이 늘고 시장에 일자리가 모여요.','인문환경','⚓'],
  ['산지의 재해','화산 분화','화산재가 떨어진 산지와 북쪽 구릉에서 인구가 빠져나가요.','자연환경','🌋'],
- ['산업화','광산과 공장','광물이 나는 산지와 구릉에 광산과 공장 일자리가 생겨요.','인문환경','🏭'],
+ ['산업화','광산과 공장','광물이 나는 산지와 구릉 및 중앙 교통로에 일자리가 생겨요. D2·C5에는 대표 광산이 들어서요.','인문환경','🏭'],
  ['철도 시대','증기 철도 개통','중앙 철도가 빠른 이동과 제품 운송을 가능하게 해요.','인문환경','🚂'],
  ['농촌의 변화','농업 기계화','기계가 농사일을 대신하면서 평야 일부의 농업 일자리가 줄어요.','인문환경','🚜'],
  ['에너지의 전환','석유 산업','석유를 개발하자 사막과 남동쪽 해안에 새 일자리가 생겨요.','인문환경','🛢️'],
- ['물 관리','댐과 저수지','강 주변에 물을 저장해 계절에 관계없이 공급할 수 있어요.','인문환경','💦'],
+ ['물 관리','댐과 저수지','강 주변에 물을 저장해 계절에 관계없이 공급해요. E5 댐과 상하좌우 인접 지역의 물 공급과 정착도 개선돼요.','인문환경','💦'],
  ['대량 해상 운송','컨테이너 항만','큰 항만에 물류 시설과 일자리가 모여요.','인문환경','🚢'],
- ['하늘길 시대','항공 발전','넓은 평야와 육로 거점에 공항이 생겨 이동이 쉬워져요.','인문환경','✈️'],
+ ['하늘길 시대','항공 발전','G4 평야에 공항이 들어서 교통이 좋아지고 주변 평야의 정착도 늘어요.','인문환경','✈️'],
  ['도시화','대도시로 이동','중앙 교통로의 거점에 학교, 병원, 서비스 일자리가 모여요.','인문환경','🏙️'],
  ['해안 재해','태풍과 해일','바닷물이 해안으로 밀려와 이번 턴에 해안 인구가 줄어요.','자연환경','🌀'],
  ['고속 교통','고속철 개통','철도 거점 사이의 이동 시간이 줄어 역 주변에 사람이 모여요.','인문환경','🚄'],
@@ -38,6 +38,7 @@ export const OIL_TURN=13;
 export const CONTAINER_TURN=15;
 export const COASTAL_RISK_TURN=21;
 export const SEA_LEVEL_TURN=23;
+export const MINE_TURN=10, DAM_TURN=14, AIRPORT_TURN=16;
 const roadStages=[
  {turn:3,id:'dirt',label:'흙길'},
  {turn:7,id:'brick',label:'벽돌길(가도)'},
@@ -88,9 +89,32 @@ function cellFeatures({kind,landform,x,y},i){
  const oil=desert||(coast&&y>=4&&x>=6);
  const metal=mountain||(hills&&i%2===0);
  const mainRoute=y===2||x===4;
- return {coast,lowCoast:coast&&(y>=5||x===8&&y===4),plain,hills,mountain,desert,river,irrigated,oil,metal,mainRoute,north:y<2,south:y>=5,east:x>=6,hub:mainRoute&&(plain||river||coast)};
+ return {index:i,coast,lowCoast:coast&&(y>=5||x===8&&y===4),plain,hills,mountain,desert,river,irrigated,oil,metal,mainRoute,north:y<2,south:y>=5,east:x>=6,hub:mainRoute&&(plain||river||coast)};
 }
 const features=cells.map(cellFeatures);
+// Shared geography for the map, tile details and turn calculation. Turn indices are zero-based.
+export const MINE_TILES=Object.freeze([12,38]);
+export const DAM_TILE=40;
+export const AIRPORT_TILE=33;
+export const AIRPORT_ROAD_TILES=Object.freeze([32,23]);
+// Drawing anchors: 1200 × 800 map. Keep these in the shared geography for consistency checks.
+export const MINE_SITES=Object.freeze({12:[448,180],38:[323,515]});
+export const DAM_SITE=Object.freeze([615,516]);
+export const AIRPORT_SITE=Object.freeze([866,420]);
+export const AIRPORT_ROAD=Object.freeze([[866,410],[842,389],[795,387],[747,386],[725,366],[710,330]]);
+const adjacent=(a,b)=>Math.abs(cells[a].x-cells[b].x)+Math.abs(cells[a].y-cells[b].y)===1;
+export const DAM_SERVICE_TILES=Object.freeze(cells.flatMap((cell,i)=>cell.kind!=='O'&&(i===DAM_TILE||adjacent(i,DAM_TILE))?[i]:[]));
+export const AIRPORT_SERVICE_TILES=Object.freeze(cells.flatMap((cell,i)=>cell.kind==='F'&&(i===AIRPORT_TILE||adjacent(i,AIRPORT_TILE))?[i]:[]));
+export function infrastructureAt(index,turn){
+ const tags=[];
+ if(turn>=MINE_TURN&&MINE_TILES.includes(index))tags.push('mine');
+ if(turn>=DAM_TURN&&index===DAM_TILE)tags.push('dam');
+ if(turn>=DAM_TURN&&DAM_SERVICE_TILES.includes(index))tags.push('damWater');
+ if(turn>=AIRPORT_TURN&&index===AIRPORT_TILE)tags.push('airport');
+ if(turn>=AIRPORT_TURN&&AIRPORT_ROAD_TILES.includes(index))tags.push('airportRoad');
+ if(turn>=AIRPORT_TURN&&AIRPORT_SERVICE_TILES.includes(index))tags.push('airportGrowth');
+ return tags;
+}
 export const isLowCoast=i=>features[i].lowCoast;
 const inland=f=>!f.coast;
 const farm=f=>f.plain||f.river;
@@ -117,7 +141,7 @@ const extraEvents=[
  [regionalEvent('저수지 수몰','🏞️','댐이 완공되며 하류의 일부 마을이 물에 잠겨 주민이 떠나요.',f=>f.river&&f.south,{shock:-.37})],
  [regionalEvent('항만 배후 창고','🏗️','큰 항구 뒤에 물류단지가 들어서 정착 공간이 늘어요.',f=>f.coast,{capacity:38},true),
   regionalEvent('기름 유출','🛢️','남동쪽 석유 항구 주변에서 기름이 새어 어업이 타격을 받아요.',f=>f.coast&&f.oil,{jobs:-2,shock:-.25})],
- [regionalEvent('공항 접근 도로','🚌','평야의 공항과 교역 거점 사이에 버스가 오가요.',f=>f.plain&&f.hub,{growth:.09})],
+ [regionalEvent('공항 접근 도로','🚌','G4 공항에서 F4·F3을 거쳐 기존 교통로로 이어져 이동이 쉬워져요.',f=>AIRPORT_ROAD_TILES.includes(f.index),{transit:1},true)],
  [regionalEvent('교외 주택지','🏠','중심 도시 주변 들판에 집이 늘어 더 많은 사람이 살 수 있어요.',f=>f.plain&&f.irrigated,{capacity:34},true)],
  [regionalEvent('저지대 항만 침수','🌊','해일이 낮은 부두를 덮치면서 항만 일자리와 정착 공간이 줄어요.',f=>f.lowCoast,{jobs:-2,capacity:-50,shock:-.26}),
   regionalEvent('내륙 대피소','🛖','해안에서 떠난 주민을 위해 물이 있는 내륙에 대피소가 열려요.',f=>f.irrigated&&!f.coast,{capacity:38,growth:.06})],
@@ -160,9 +184,11 @@ export function details(i,turn,eventCount=Infinity){
  if(t>=RAIL_TURN&&f.mainRoute)transit+=2;
  if(t>=12&&f.plain&&!f.mainRoute)shock-=.11;
  if(t>=OIL_TURN&&f.oil)jobs+=4;
- if(t>=14&&f.irrigated){water+=1;growth+=.045}
+ if(t>=DAM_TURN&&f.irrigated){water+=1;growth+=.045}
+ if(t>=DAM_TURN&&DAM_SERVICE_TILES.includes(i)){water+=1;growth+=.03}
  if(t>=CONTAINER_TURN&&f.coast){jobs+=2;if(f.east)growth+=.06}
- if(t>=16&&(f.plain||f.hub))transit+=2;
+ if(t>=AIRPORT_TURN&&i===AIRPORT_TILE)transit+=2;
+ if(t>=AIRPORT_TURN&&AIRPORT_SERVICE_TILES.includes(i))growth+=.06;
  if(t>=17&&f.hub){jobs+=2;growth+=.045}
  if(t===turn&&t===18&&f.coast)shock-=.58;
  if(t>=HIGH_SPEED_TURN&&f.mainRoute){transit+=2;if(f.hub)growth+=.065}

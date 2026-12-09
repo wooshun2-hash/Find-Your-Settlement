@@ -1,5 +1,5 @@
 
-import {phases,chapters,years,turnEvents,eventPopulationChanges,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,terrainName as koTerrainName,cells,empty,grant,details as koDetails,sum,resolve,roadDevelopment as koRoadDevelopment,settlementStyle as koSettlementStyle,isLowCoast} from '/rules.mjs';
+import {infrastructureAt,MINE_TURN,DAM_TURN,AIRPORT_TURN,phases,chapters,years,turnEvents,eventPopulationChanges,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,terrainName as koTerrainName,cells,empty,grant,details as koDetails,sum,resolve,roadDevelopment as koRoadDevelopment,settlementStyle as koSettlementStyle,isLowCoast} from '/rules.mjs';
 import {roomQRPath} from '/room-qr.mjs';
 import {hasHarbor,hasRailStation,paintMaps,settlementPoint} from '/cartography.mjs';
 import {isEn,langPrefix,enChapters,enPhases,enTerrain,enLandmarks,trTerrainName,trDetails,trSettlement,trRoad,trTurnEvents} from '/i18n.mjs';
@@ -68,7 +68,7 @@ function inviteQR(){
  const path=roomQRPath(inviteURL());
  return path?`<div class="invite-qr"><svg role="img" aria-label="${L('학생 입장 QR 코드','Student join QR code')}" viewBox="-4 -4 45 45" shape-rendering="crispEdges"><rect x="-4" y="-4" width="45" height="45" fill="#fff"/><path d="${path}" fill="#102b25"/></svg><div><strong>${L('QR로 바로 입장','Scan to Join')}</strong><p>${L('학생 기기의 카메라로 찍으면 이 방에 바로 접속해요.','Scan with a student device to open this room.')}</p></div></div>`:'';
 }
-const eventSites=[22,21,31,22,25,42,40,30,25,4,4,22,30,42,40,25,23,22,44,22,38,43,52,57];
+const eventSites=[22,21,31,22,25,42,40,30,25,4,12,22,30,42,40,25,33,22,44,22,38,43,52,57];
 const compactMap=matchMedia('(max-width: 680px) and (orientation: portrait)');
 const wideMap=matchMedia('(min-width: 1024px)');
 const roman=['I','II','III','IV','V','VI'];
@@ -139,6 +139,16 @@ function mapControls(interactive){
    ${btn(L('인구','Population'),'map:population',mapMode==='population'?'tab on':'tab','aria-pressed="'+(mapMode==='population')+'"')}
  </div>${interactive?btn(`▦ <span>${L('격자','Grid')}</span>`,'grid',showGrid?'grid-switch on':'grid-switch',`aria-label="${L('격자 표시','Toggle Grid')}" aria-pressed="`+showGrid+'"'):''}</div>`;
 }
+function facilityInfo(tag){
+ return ({
+  mine:['⛏️',L('광산 · 기존 산업 일자리 +2','Mine · industrial jobs +2')],
+  dam:['💦',L('댐 운영 중','Dam operating')],
+  damWater:['💧',L('댐 공급 지역 · 물 +1, 성장률 +3%p','Dam service · water +1, growth +3pp')],
+  airport:['✈️',L('공항 · 교통 +2','Airport · transit +2')],
+  airportRoad:['🛣️',L('공항 접근 도로 · 교통 +1','Airport access road · transit +1')],
+  airportGrowth:['🌱',L('공항 주변 평야 · 성장률 +6%p','Airport-area plains · growth +6pp')]
+ })[tag];
+}
 function legend(turn){
  const land=mapMode==='terrain'
   ?Object.entries(terrain).map(([k,v])=>'<span class="legend"><i class="color-'+k+'"></i>'+(isEn?enTerrain[k]:v[0])+'</span>').join('')
@@ -148,7 +158,10 @@ function legend(turn){
  const transport=[
   road?`<span class="legend"><i class="legend-road ${road.id}"></i>${road.label}</span>`:'',
   turn>=RAIL_TURN?`<span class="legend"><i class="legend-rail"></i>${turn>=HIGH_SPEED_TURN?L('고속철도','High-Speed Rail'):L('철도','Railway')}</span>`:'',
-  turn>=HARBOR_TURN?`<span class="legend"><i class="legend-port"></i>${turn>=CONTAINER_TURN?L('컨테이너 항만','Container Port'):L('항구','Harbor')}</span>`:''
+  turn>=HARBOR_TURN?`<span class="legend"><i class="legend-port"></i>${turn>=CONTAINER_TURN?L('컨테이너 항만','Container Port'):L('항구','Harbor')}</span>`:'',
+  turn>=MINE_TURN?`<span class="legend">⛏️ ${L('광산','Mine')}</span>`:'',
+  turn>=DAM_TURN?`<span class="legend">💦 ${L('댐','Dam')}</span>`:'',
+  turn>=AIRPORT_TURN?`<span class="legend">✈️ ${L('공항·접근 도로','Airport & access road')}</span>`:''
  ].join('');
  return land+transport;
 }
@@ -157,13 +170,13 @@ function mapSurface(turn,pop,draft,interactive){
    const {kind,landform}=cell;
    if(kind==='O')return '<div class="water-tile" aria-hidden="true"></div>';
    const active=interactive&&i===selected;
-   const point=pop[i]?settlementPoint(i):null;
+   const point=pop[i]?settlementPoint(i,turn):null;
    const position=point?'style="--settlement-x:'+point[0]+'%;--settlement-y:'+point[1]+'%;"':'';
    const counts=(pop[i]?'<b class="pop '+(point?'map-pin':'')+'" '+position+'>'+number(pop[i])+'</b>':'')
        +(draft[i]?'<b class="planned">+'+draft[i]+'</b>':'');
    const appearance=settlementStyle(i,turn,pop[i]);
    const label=coord(i)+' '+nameAt(i)+(landform!==kind?', '+terrainName(cell):'')+L(', 인구 '+pop[i]+'명',', Pop. '+pop[i])+(appearance?', '+appearance.title:'')
-       +(turn>=HARBOR_TURN&&hasHarbor(i)?L(', 항구 있음',', Harbor'):'')+(turn>=RAIL_TURN&&hasRailStation(i)?L(', 기차역 있음',', Rail Station'):'')+(draft[i]?L(', 새로 배치 '+draft[i]+'명',', Placed +'+draft[i]):'');
+       +(turn>=HARBOR_TURN&&hasHarbor(i)?L(', 항구 있음',', Harbor'):'')+(turn>=RAIL_TURN&&hasRailStation(i)?L(', 기차역 있음',', Rail Station'):'')+(infrastructureAt(i,turn).map(tag=>', '+facilityInfo(tag)[1]).join(''))+(draft[i]?L(', 새로 배치 '+draft[i]+'명',', Placed +'+draft[i]):'');
    const corner=active?'<span class="sel-frame" aria-hidden="true"></span>':'';
    const tag=names[i]?`<span class="tile-tag" aria-hidden="true">${esc(names[i])}</span>`:'';
    return interactive
@@ -201,7 +214,8 @@ function inspector(t,pop){
  const waiting=state.waitingForConfirm;
  const facilities=[
   t-1>=HARBOR_TURN&&hasHarbor(selected)?`<div class="site-facility"><span aria-hidden="true">⚓</span><span>${t-1>=CONTAINER_TURN?L('컨테이너 항만 운영 중','Container Port Active'):L('항구 운영 중','Harbor Active')}</span>${isLowCoast(selected)?`<span class="facility-tag ${t-1>=COASTAL_RISK_TURN?'risk-high':''}">${t-1>=COASTAL_RISK_TURN?L('만조 침수 위험','High-Tide Flood Risk'):L('저지대 해안','Low-Lying Coast')}</span>`:''}</div>`:'',
-  t-1>=RAIL_TURN&&hasRailStation(selected)?`<div class="site-facility"><span aria-hidden="true">🚉</span><span>${L('기차역 운영 중','Rail Station Active')}</span></div>`:''
+  t-1>=RAIL_TURN&&hasRailStation(selected)?`<div class="site-facility"><span aria-hidden="true">🚉</span><span>${L('기차역 운영 중','Rail Station Active')}</span></div>`:'',
+  ...infrastructureAt(selected,t-1).map(tag=>{const [icon,label]=facilityInfo(tag);return `<div class="site-facility"><span aria-hidden="true">${icon}</span><span>${label}</span></div>`})
  ].filter(Boolean).join('');
  return `<section class="card inspect">
   <div class="site-head"><div class="site-icon color-${kind===landform?kind:landform+kind}" aria-hidden="true">${icon[landform]}</div>
