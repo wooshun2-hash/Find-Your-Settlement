@@ -210,6 +210,7 @@ function bridgeSpans(points){
 }
 const roads=roadRoutes.map(smooth),railways=railRoutes.map(smooth);
 const roadBridges=roads.flatMap(bridgeSpans),railBridges=railways.flatMap(bridgeSpans);
+const airportAccess=smooth(airportRoad),airportBridges=bridgeSpans(airportAccess);
 const stations=[28,31,32,33,58].map(index=>{
  const cell=cells[index];
  const [townX,townY]=siteSlots[index][0]??cellCenter(cell,index);
@@ -234,7 +235,7 @@ export const hasRailStation=index=>stations.some(station=>station.index===index)
 function dashed(ctx,color,size,points,pattern){
  ctx.save();ctx.setLineDash(pattern);stroke(ctx,color,size,points);ctx.restore();
 }
-function drawRoads(ctx,stage){
+function drawRoads(ctx,stage,airportOpen=false){
  const styles={
   dirt:['#7861459c',5.3,'#a38958',3.6],
   brick:['#827258ae',6.7,'#a77259',4.7],
@@ -243,11 +244,13 @@ function drawRoads(ctx,stage){
  };
  const [shoulder,outer,bed,inner]=styles[stage];
  const deck=stage==='dirt'?'#927957':stage==='brick'?'#b9a281':'#a5aaa0';
- for(const points of roadBridges){
+ const activeBridges=airportOpen?[...roadBridges,...airportBridges]:roadBridges;
+ const activeRoads=airportOpen?[...roads,airportAccess]:roads;
+ for(const points of activeBridges){
   stroke(ctx,'#1b3635ab',outer+4,points);
   stroke(ctx,deck,outer+2,points);
  }
- for(const points of roads){
+ for(const points of activeRoads){
   stroke(ctx,shoulder,outer,points);
   stroke(ctx,bed,inner,points);
   if(stage==='dirt'){
@@ -260,7 +263,7 @@ function drawRoads(ctx,stage){
    for(const side of [-1,1])dashed(ctx,'#e8e2ca',.7,offsetPath(points,side*2.5),[4,5]);
   }
  }
- for(const points of roadBridges){
+ for(const points of activeBridges){
   for(const side of [-1,1])stroke(ctx,deck,1.05,offsetPath(points,side*(outer/2+.7)));
  }
 }
@@ -300,7 +303,7 @@ function motionPath(points){
  for(let i=1;i<points.length;i++)lengths.push(lengths[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));
  return {points,lengths,length:lengths.at(-1)};
 }
-const carPaths=roads.map(motionPath),trainPaths=railways.map(motionPath);
+const carPaths=roads.map(motionPath),trainPaths=railways.map(motionPath),airportCarPath=motionPath(airportAccess);
 const seaPaths=shippingRoutes.map(route=>motionPath(smooth(route)));
 function pathPosition(path,distance){
  const {points,lengths}=path;
@@ -396,6 +399,7 @@ function vehiclesFor(turn){
    if(path.length>650)vehicles.push({path,type:'car',variant:index+2,offset:.66,speed:road.id==='highway'?78:49});
   });
  }
+ if(turn>=AIRPORT_TURN)vehicles.push({path:airportCarPath,type:'car',variant:2,offset:.35,speed:43});
  if(turn>=RAIL_TURN)trainPaths.forEach((path,index)=>vehicles.push({
   path,type:'train',variant:index,offset:.23+index*.47,speed:turn>=HIGH_SPEED_TURN?92:52,modern:turn>=HIGH_SPEED_TURN
  }));
@@ -429,57 +433,171 @@ reducedMotion.addEventListener('change',()=>{
  if(trafficFrame)cancelAnimationFrame(trafficFrame);
  paintTraffic(performance.now());
 });
-function drawMine(ctx,[x,y]){
- ctx.save();ctx.translate(x,y);
- ellipse(ctx,'#20312788',2,9,29,15);
- // Ore piles and a timber-framed, dark mine entrance.
- polygon(ctx,'#887b60',[[-29,8],[-22,-11],[-8,-25],[8,-19],[18,-4],[24,12],[-6,20]]);
- polygon(ctx,'#6b6352',[[-21,-9],[-8,-23],[9,-18],[13,-7],[-5,-3]]);
- polygon(ctx,'#393b34',[[-15,10],[-15,-2],[-8,-10],[3,-10],[11,-2],[11,10]]);
- stroke(ctx,'#543b2b',5,[[-16,11],[-16,-2],[-8,-12],[4,-12],[13,-2],[13,11]]);
- stroke(ctx,'#c59b62',2,[[-15,10],[-15,-2],[-8,-10],[4,-10],[11,-2],[11,10]]);
- for(const side of [-1,1])stroke(ctx,'#3c423e',2,[[-2+side*3,7],[12+side*4,23]]);
- for(let i=0;i<4;i++)stroke(ctx,'#8c785b',2,[[1+i*3,10+i*3],[8+i*3,7+i*3]]);
- polygon(ctx,'#4c4941',[[7,10],[20,9],[24,19],[11,20]]);
- polygon(ctx,'#aa9c7a',[[7,10],[14,5],[25,8],[20,11]]);
- ellipse(ctx,'#222823',13,20,2.7,2.7);ellipse(ctx,'#222823',22,19,2.7,2.7);
- ctx.restore();
+// Infrastructure uses the same miniature, muted natural palette and light direction as the atlas.
+// Fine details are drawn at the native map resolution, rather than enlarged icon silhouettes.
+function shade(ctx,x1,y1,x2,y2,stops){
+ const g=ctx.createLinearGradient(x1,y1,x2,y2);for(const [at,color] of stops)g.addColorStop(at,color);return g;
 }
-function drawDam(ctx,[x,y]){
- ctx.save();ctx.translate(x,y);ctx.rotate(.58);
- // Concrete crest crosses the river; downstream spillways show flowing water.
- ellipse(ctx,'#25575988',0,-12,30,20);
- polygon(ctx,'#284849a8',[[-34,-5],[34,-5],[32,13],[-32,13]]);
- polygon(ctx,'#a5ac9d',[[-34,-10],[34,-10],[31,7],[-31,7]]);
- polygon(ctx,'#d9d9bf',[[-34,-10],[34,-10],[34,-5],[-34,-5]]);
- for(let a=-24;a<=24;a+=12){
-  polygon(ctx,'#596b67',[[a-3,-5],[a+3,-5],[a+4,6],[a-4,6]]);
-  stroke(ctx,'#a6d9d4',2.5,[[a,8],[a,13],[a+1,20]]);
+function softShadow(ctx,x,y,rx,ry){
+ ctx.save();ctx.translate(x,y);ctx.scale(1,ry/rx);
+ const g=ctx.createRadialGradient(0,0,rx*.18,0,0,rx);
+ g.addColorStop(0,'#151b17a0');g.addColorStop(.6,'#171c1866');g.addColorStop(1,'#19201900');
+ ellipse(ctx,g,0,0,rx,rx);ctx.restore();
+}
+function grit(ctx,seed,x,y,rx,ry,count,colors){
+ let n=seed;
+ const random=()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296};
+ for(let i=0;i<count;i++){
+  const a=random()*Math.PI*2,r=Math.sqrt(random()),xx=x+Math.cos(a)*r*rx,yy=y+Math.sin(a)*r*ry;
+  ellipse(ctx,colors[Math.floor(random()*colors.length)],xx,yy,.25+random()*1.15,.22+random()*.7);
  }
- stroke(ctx,'#697c73',2,[[-34,-10],[34,-10]]);
+}
+function smallShed(ctx,x,y,scale,roof){
+ ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+ softShadow(ctx,3,5,14,8);
+ polygon(ctx,'#77705c',[[-10,-3],[0,1],[11,-4],[11,6],[0,12],[-10,6]]);
+ polygon(ctx,'#a8a08a',[[-10,-3],[0,1],[0,12],[-10,6]]);
+ polygon(ctx,'#54554c',[[0,1],[11,-4],[11,6],[0,12]]);
+ polygon(ctx,shade(ctx,-13,-11,12,2,[[0,roof],[1,'#514e43']]),[[-12,-5],[-3,-13],[13,-5],[3,4]]);
+ stroke(ctx,'#c4b99c9e',.85,[[-12,-5],[-3,-13],[13,-5]]);
+ stroke(ctx,'#323a32',1.3,[[-5,3],[-5,7]]);
  ctx.restore();
 }
-function drawAirportRoad(ctx){
- stroke(ctx,'#d0c5a4',9,airportRoad);
- stroke(ctx,'#4b5754',6.5,airportRoad);
- dashed(ctx,'#f6e2a5',1.1,airportRoad,[5,4]);
+function drawMine(ctx,[x,y],index){
+ ctx.save();ctx.translate(x,y);
+ // A small excavated bench blends into the actual hillside; no opaque backing plate.
+ softShadow(ctx,4,9,28,15);
+ // Irregular scree and cut ground follow the slope rather than forming a round decal.
+ const cut=[[-24,5],[-20,-6],[-14,-10],[-7,-13],[4,-12],[11,-6],[19,-7],[27,2],[22,11],[17,18],[8,22],[-2,15],[-14,12]];
+ ctx.save();trace(ctx,cut);ctx.closePath();ctx.clip();
+ const earth=ctx.createRadialGradient(-5,0,2,0,4,29);
+ earth.addColorStop(0,'#a79a79b0');earth.addColorStop(.55,'#80725390');earth.addColorStop(1,'#716b4900');
+ ellipse(ctx,earth,0,4,30,23);
+ grit(ctx,index*29,0,3,26,19,155,['#b8a37c90','#5d574780','#817458a0','#d0bb8b70']);
+ ctx.restore();
+ for(const [xx,yy,size] of [[-20,7,3],[-14,11,2],[-6,13,2.4],[15,20,3],[21,15,2.5],[23,5,2]]){
+  polygon(ctx,'#666858',[[xx-size,yy],[xx,yy-size],[xx+size,yy-.5],[xx+size*.3,yy+size*.55]]);
+  stroke(ctx,'#a49a7a9c',.6,[[xx-size,yy],[xx,yy-size],[xx+size,yy-.5]]);
+ }
+ // Cut rock face with strata, retaining timbers, and a recessed arched portal.
+ const rock=shade(ctx,-19,-18,12,13,[[0,'#b4aa90'],[.32,'#8d8876'],[.7,'#676456'],[1,'#4b5145']]);
+ polygon(ctx,rock,[[-20,3],[-19,-7],[-12,-15],[-4,-18],[5,-15],[11,-9],[13,5],[3,9],[-13,8]]);
+ for(const [dx,dy] of [[-14,-8],[-8,-13],[0,-14],[6,-8],[-13,0],[9,1]]){
+  polygon(ctx,'#494c3d9c',[[dx-3,dy+2],[dx,dy-3],[dx+5,dy],[dx+2,dy+4]]);
+  stroke(ctx,'#d3c4a18c',.65,[[dx-3,dy+2],[dx,dy-3],[dx+5,dy]]);
+ }
+ ctx.beginPath();ctx.moveTo(-9,6);ctx.lineTo(-9,-3);ctx.quadraticCurveTo(-9,-10,-2,-10);ctx.quadraticCurveTo(6,-10,6,-3);ctx.lineTo(6,6);ctx.closePath();
+ ctx.fillStyle=shade(ctx,-8,-10,5,6,[[0,'#302a21'],[.7,'#141d1c'],[1,'#554737']]);ctx.fill();
+ stroke(ctx,'#59432b',3.5,[[-10,6],[-10,-5],[-5,-11],[2,-11],[7,-5],[7,6]]);
+ stroke(ctx,'#b6a078',1.15,[[-11,6],[-11,-5],[-5,-11],[2,-11]]);
+ // Rails, sleepers, and a low-sided ore wagon with individually shaded metal.
+ const track=[[-2,4],[1,10],[10,17],[14,22]];
+ stroke(ctx,'#73634b',6,track);
+ for(let k=0;k<6;k++){const xx=-2+k*2.9,yy=5+k*3.1;stroke(ctx,'#a28a63',1.3,[[xx-3,yy+2],[xx+3,yy-2]])}
+ for(const side of [-1,1]){const line=offsetPath(track,side*2);stroke(ctx,'#303730',1.4,line);stroke(ctx,'#c6bca1',.55,line)}
+ ctx.save();ctx.translate(8,15);ctx.rotate(.82);
+ softShadow(ctx,1,1,7,4);polygon(ctx,'#494b45',[[-5,-3],[5,-3],[4,3],[-4,3]]);
+ polygon(ctx,'#77776a',[[-5,-3],[5,-3],[3,1],[-3,1]]);
+ grit(ctx,41,0,-1,4,2,14,['#b8ad91','#6b695e','#d7c4a3']);
+ for(const xx of [-3,3])ellipse(ctx,'#262d29',xx,3,1.3,1.2);
+ ctx.restore();
+ // A real industrial-roof fragment from the existing settlement atlas, scaled as a mine workshop.
+ if(spriteAtlas?.naturalWidth){
+  softShadow(ctx,16,-4,13,8);
+  ctx.drawImage(spriteAtlas,541,39,88,93,7,-19,22,23.25);
+ }else smallShed(ctx,16,-4,.75,'#a78065');
+ // Timber headframe, pulley, and braces, in the same thin-line scale as station platforms.
+ stroke(ctx,'#2e332b',2.5,[[13,0],[15,-13],[21,-13],[24,2]]);
+ stroke(ctx,'#b19b70',.85,[[13,0],[15,-13],[21,-13],[24,2]]);
+ stroke(ctx,'#66543c',1.1,[[14,-2],[21,-12],[22,-2],[15,-12]]);
+ ellipse(ctx,'#30342d',18,-14,3.3,2.8);ellipse(ctx,'#b2a489',18,-14,1.65,1.4);
+ ctx.restore();
+}
+function damGeometry([x,y]){
+ // Measure both banks along the river normal rather than drawing a fixed-width bar.
+ const angle=.51,dx=Math.cos(angle),dy=Math.sin(angle);
+ const bank=sign=>{for(let n=1;n<=32;n++)if(!wetAt(x+dx*n*sign,y+dy*n*sign))return n+2;return 20};
+ return {x,y,angle,left:Math.min(28,bank(-1)),right:Math.min(28,bank(1))};
+}
+function drawDam(ctx,site){
+ const {x,y,angle,left,right}=damGeometry(site);
+ // Foam follows the actual downstream river mask; do not tint the surrounding land.
+ for(let d=3;d<24;d+=2){
+  const cx=x-Math.sin(angle)*d,cy=y+Math.cos(angle)*d;
+  for(let k=-9;k<=9;k+=3){const px=cx+Math.cos(angle)*k,py=cy+Math.sin(angle)*k;
+   if(wetAt(px,py))ellipse(ctx,'#d5e5d7'+(d<10?'b0':d<17?'70':'38'),px,py,1.5,.65);
+  }
+ }
+ ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+ const l=-left,r=right;
+ softShadow(ctx,1,3,(left+right)/2+3,8);
+ // Slightly bowed gravity dam, shaded downstream wall and a narrow crest.
+ const crest=(u)=>-3-2.7*(1-Math.pow((u-(r+l)/2)/((r-l)/2),2));
+ const upper=Array.from({length:15},(_,i)=>{const u=l+(r-l)*i/14;return [u,crest(u)]});
+ const lower=upper.map(([u,v])=>[u*.95,v+9]);
+ polygon(ctx,shade(ctx,0,-5,1,9,[[0,'#b5b8a5'],[.4,'#9a9f8d'],[1,'#535e57']]),[...upper,...lower.slice().reverse()]);
+ // Stained concrete blocks, narrow spillway gates, and reflected highlights.
+ const gateCount=Math.max(2,Math.round((r-l)/8));
+ for(let j=1;j<=gateCount;j++){
+  const u=l+(r-l)*j/(gateCount+1),v=crest(u);
+  stroke(ctx,'#67736a',.7,[[u-3,v+2],[u-3,v+8]]);
+  polygon(ctx,shade(ctx,u,v,u,v+8,[[0,'#4a5d57'],[1,'#70897b']]),[[u-1.8,v+3],[u+1.8,v+3],[u+1.4,v+8],[u-1.4,v+8]]);
+  stroke(ctx,'#c8cebb9e',.65,[[u-1.8,v+3],[u+1.8,v+3]]);
+ }
+ const top=upper.map(([u,v])=>[u,v-2.9]);
+ polygon(ctx,shade(ctx,0,-7,0,0,[[0,'#e1decb'],[1,'#aeb4a3']]),[...top,...upper.slice().reverse()]);
+ stroke(ctx,'#eeedda',.8,top);stroke(ctx,'#626e64',.65,upper);
+ // Abutments and a discreet service building.
+ for(const u of [l,r])polygon(ctx,'#8d9280',[[u-2,-7],[u+2,-7],[u+3,7],[u-3,7]]);
+ ctx.restore();
+}
+function drawPlane(ctx,x,y,angle,scale=1){
+ ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(scale,scale);
+ softShadow(ctx,1.5,2,12,5);
+ polygon(ctx,'#e2e2d4',[[-2,-10],[0,-12],[2,-10],[2,-3],[12,4],[12,6],[2,2],[1.5,9],[5,12],[5,13],[0,11],[-5,13],[-5,12],[-1.5,9],[-2,2],[-12,6],[-12,4],[-2,-3]]);
+ polygon(ctx,'#a8b7b3',[[0,-11],[2,-8],[2,-3],[12,4],[12,6],[2,2],[1.5,9],[5,12],[5,13],[0,11]]);
+ stroke(ctx,'#faf7e8',.85,[[0,-10],[0,8]]);
+ stroke(ctx,'#577b82',1.2,[[-1,-7],[1,-7]]);
+ ctx.restore();
 }
 function drawAirport(ctx,[x,y]){
- ctx.save();ctx.translate(x,y);ctx.rotate(-.16);
- ellipse(ctx,'#152d2580',1,4,50,24);
- polygon(ctx,'#abb5a0',[[-48,-17],[46,-17],[49,18],[-48,18]]);
- polygon(ctx,'#4e5b59',[[-43,-12],[43,-12],[43,8],[-43,8]]);
- stroke(ctx,'#d5dace',1,[[-42,-11],[42,-11]]);stroke(ctx,'#d5dace',1,[[-42,7],[42,7]]);
- dashed(ctx,'#fff1bc',1.4,[[-35,-2],[35,-2]],[6,5]);
- for(const side of [-1,1])for(let j=0;j<4;j++)stroke(ctx,'#f2edcf',1.4,[[side*38,-8+j*4],[side*33,-8+j*4]]);
- polygon(ctx,'#7f9390',[[-24,10],[15,10],[15,22],[-24,22]]);
- polygon(ctx,'#d4ddd0',[[-24,10],[-18,5],[20,5],[15,10]]);
- for(let a=-19;a<14;a+=6)stroke(ctx,'#37565e',2,[[a,14],[a+3,14]]);
- // White passenger aircraft viewed from above, parked on the apron.
- ctx.save();ctx.translate(27,13);ctx.rotate(.25);
- polygon(ctx,'#f4f2df',[[-2,-12],[2,-12],[3,-3],[13,2],[13,5],[3,3],[2,11],[6,14],[6,16],[0,14],[-6,16],[-6,14],[-2,11],[-3,3],[-13,5],[-13,2],[-3,-3]]);
- stroke(ctx,'#56818a',1,[[0,-10],[0,12]]);
- ctx.restore();ctx.restore();
+ ctx.save();ctx.translate(x,y);
+ // Narrow asphalt airstrip, not a giant rectangular icon; preserve the surrounding terrain.
+ softShadow(ctx,2,4,43,16);
+ const verge=ctx.createRadialGradient(0,1,7,0,1,43);verge.addColorStop(0,'#b0ab7d90');verge.addColorStop(1,'#8e986100');
+ ellipse(ctx,verge,0,1,43,15);
+ grit(ctx,101,0,1,40,10,115,['#c8bc9280','#8c8b6b90','#656c5470']);
+ // Runway is a real narrow paved surface, with an apron and taxiway separate from the road.
+ ctx.save();ctx.rotate(-.075);
+ polygon(ctx,'#777d6b',[[-39,-11],[39,-11],[39,3],[-39,3]]);
+ polygon(ctx,shade(ctx,0,-10,0,3,[[0,'#636c65'],[.5,'#505953'],[1,'#414c49']]),[[-37,-9.5],[37,-9.5],[37,1.5],[-37,1.5]]);
+ stroke(ctx,'#c7c5a5',.65,[[-36,-9],[36,-9]]);stroke(ctx,'#c7c5a5',.65,[[-36,1],[36,1]]);
+ dashed(ctx,'#ece7ce',.8,[[-29,-4],[29,-4]],[4,3.5]);
+ for(const side of [-1,1]){
+  for(let j=0;j<4;j++)stroke(ctx,'#e6e1c7',.8,[[side*34,-7.4+j*2.25],[side*30.3,-7.4+j*2.25]]);
+  for(let i=0;i<7;i++)ellipse(ctx,'#f3d9a0b0',-35+i*11.6,side<0?-11:3,.65,.65);
+ }
+ // Curved taxiway leading to a modest concrete apron.
+ stroke(ctx,'#6e776c',6,[[25,1],[25,7],[21,10],[11,10]]);
+ stroke(ctx,'#b9b48e',.65,[[25,1],[25,7],[21,10],[11,10]]);
+ polygon(ctx,shade(ctx,0,6,0,18,[[0,'#a0a99c'],[1,'#747f75']]),[[-16,6],[22,6],[25,16],[-15,16]]);
+ for(const xx of [-9,3,15])stroke(ctx,'#d4d0ac',.6,[[xx,8],[xx,15]]);
+ drawPlane(ctx,15,11,Math.PI/2,.56);
+ ctx.restore();
+ // Compact terminal beside apron, shaded roof, windows, service entrance to the existing road.
+ softShadow(ctx,-6,20,22,9);
+ polygon(ctx,'#6c796f',[[-24,17],[10,17],[10,23],[-24,23]]);
+ polygon(ctx,'#849389',[[-24,17],[-20,12],[14,12],[10,17]]);
+ polygon(ctx,shade(ctx,-20,12,8,20,[[0,'#dadbcd'],[1,'#8e9c92']]),[[-24,16],[-20,10],[14,10],[10,16]]);
+ stroke(ctx,'#e4e3d2',.8,[[-24,16],[-20,10],[14,10]]);
+ for(let a=-21;a<8;a+=4)stroke(ctx,'#45626a',2.2,[[a,18.5],[a+2,18.5]]);
+ stroke(ctx,'#d1c8aa',.85,[[-23,22],[8,22]]);
+ // Control tower, roof and glazed cab.
+ softShadow(ctx,-29,12,6,4);
+ polygon(ctx,'#a1aa9b',[[-31,5],[-27,5],[-27,15],[-31,15]]);
+ polygon(ctx,'#4e6769',[[-33,2],[-25,2],[-26,7],[-32,7]]);
+ polygon(ctx,'#d2d4c1',[[-34,2],[-30,-1],[-25,0],[-24,2]]);
+ ctx.restore();
 }
 function drawMap(canvas,pop,turn,mode){
  const ctx=canvas.getContext('2d');
@@ -487,11 +605,10 @@ function drawMap(canvas,pop,turn,mode){
   ctx.fillStyle='#14292c58';ctx.fillRect(0,0,width,height);
  }
  const road=roadDevelopment(turn);
- if(road)drawRoads(ctx,road.id);
- if(turn>=AIRPORT_TURN)drawAirportRoad(ctx);
+ if(road)drawRoads(ctx,road.id,turn>=AIRPORT_TURN);
  if(turn>=RAIL_TURN)drawRail(ctx,turn>=HIGH_SPEED_TURN);
  if(turn>=HARBOR_TURN)portSites.forEach((site,index)=>{if(site)drawPort(ctx,site,turn,index)});
- if(turn>=MINE_TURN)for(const i of MINE_TILES)drawMine(ctx,mineSites[i]);
+ if(turn>=MINE_TURN)for(const i of MINE_TILES)drawMine(ctx,mineSites[i],i);
  if(turn>=DAM_TURN)drawDam(ctx,damSite);
  if(turn>=AIRPORT_TURN)drawAirport(ctx,airportSite);
  for(const [index,n] of pop.entries()){

@@ -31,6 +31,9 @@ for(let i=1;i<AIRPORT_ROAD.length;i++){
  for(let k=0;k<=100;k++)crossed.add(tile([ax+(bx-ax)*k/100,ay+(by-ay)*k/100]));
 }
 assert.deepEqual([...crossed].sort((a,b)=>a-b),[23,32,33]);
+assert.deepEqual(AIRPORT_ROAD.at(-1),[710,330],'airport branch joins central road at its existing vertex');
+assert.equal(tile(AIRPORT_ROAD[0]),AIRPORT_TILE,'terminal driveway starts on airport tile');
+assert(Math.hypot(AIRPORT_ROAD[0][0]-AIRPORT_SITE[0],AIRPORT_ROAD[0][1]-AIRPORT_SITE[1])<30,'road reaches terminal apron');
 assert(!infrastructureAt(AIRPORT_TILE,AIRPORT_TURN-1).includes('airport'));
 assert(infrastructureAt(AIRPORT_TILE,AIRPORT_TURN).includes('airport'));
 assert.equal(details(AIRPORT_TILE,AIRPORT_TURN,1).transit-details(AIRPORT_TILE,AIRPORT_TURN,0).transit,2);
