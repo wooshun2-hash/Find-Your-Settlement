@@ -17,7 +17,7 @@ export const phases=[
  ['에너지의 전환','석유 산업','석유를 개발하자 사막과 남동쪽 해안에 새 일자리가 생겨요.','인문환경','🛢️'],
  ['물 관리','댐과 저수지','강 주변에 물을 저장해 계절에 관계없이 공급해요. E5 댐과 상하좌우 인접 지역의 물 공급과 정착도 개선돼요.','인문환경','💦'],
  ['대량 해상 운송','컨테이너 항만','큰 항만에 물류 시설과 일자리가 모여요.','인문환경','🚢'],
- ['하늘길 시대','항공 발전','G4 평야에 공항이 들어서 교통이 좋아져요. 접근 도로는 기존 중앙 교통로와 연결돼요.','인문환경','✈️'],
+ ['하늘길 시대','항공 발전','G4 평야에 공항이 들어서 교통이 좋아지고 주변 평야의 정착도 늘어요.','인문환경','✈️'],
  ['도시화','대도시로 이동','중앙 교통로의 거점에 학교, 병원, 서비스 일자리가 모여요.','인문환경','🏙️'],
  ['해안 재해','태풍과 해일','바닷물이 해안으로 밀려와 이번 턴에 해안 인구가 줄어요.','자연환경','🌀'],
  ['고속 교통','고속철 개통','철도 거점 사이의 이동 시간이 줄어 역 주변에 사람이 모여요.','인문환경','🚄'],
@@ -97,6 +97,11 @@ export const MINE_TILES=Object.freeze([12,38]);
 export const DAM_TILE=40;
 export const AIRPORT_TILE=33;
 export const AIRPORT_ROAD_TILES=Object.freeze([32,23]);
+// Drawing anchors: 1200 × 800 map. Keep these in the shared geography for consistency checks.
+export const MINE_SITES=Object.freeze({12:[448,180],38:[323,515]});
+export const DAM_SITE=Object.freeze([615,516]);
+export const AIRPORT_SITE=Object.freeze([866,420]);
+export const AIRPORT_ROAD=Object.freeze([[866,410],[842,389],[795,387],[747,386],[725,366],[710,330]]);
 const adjacent=(a,b)=>Math.abs(cells[a].x-cells[b].x)+Math.abs(cells[a].y-cells[b].y)===1;
 export const DAM_SERVICE_TILES=Object.freeze(cells.flatMap((cell,i)=>cell.kind!=='O'&&(i===DAM_TILE||adjacent(i,DAM_TILE))?[i]:[]));
 export const AIRPORT_SERVICE_TILES=Object.freeze(cells.flatMap((cell,i)=>cell.kind==='F'&&(i===AIRPORT_TILE||adjacent(i,AIRPORT_TILE))?[i]:[]));
@@ -136,7 +141,7 @@ const extraEvents=[
  [regionalEvent('저수지 수몰','🏞️','댐이 완공되며 하류의 일부 마을이 물에 잠겨 주민이 떠나요.',f=>f.river&&f.south,{shock:-.37})],
  [regionalEvent('항만 배후 창고','🏗️','큰 항구 뒤에 물류단지가 들어서 정착 공간이 늘어요.',f=>f.coast,{capacity:38},true),
   regionalEvent('기름 유출','🛢️','남동쪽 석유 항구 주변에서 기름이 새어 어업이 타격을 받아요.',f=>f.coast&&f.oil,{jobs:-2,shock:-.25})],
- [regionalEvent('공항 접근 도로','🚌','G4 공항에서 F4·F3을 거쳐 기존 교통로로 이어져요. 주변 평야의 정착도 늘어요.',f=>AIRPORT_ROAD_TILES.includes(f.index),{transit:1},true)],
+ [regionalEvent('공항 접근 도로','🚌','G4 공항에서 F4·F3을 거쳐 기존 교통로로 이어져 이동이 쉬워져요.',f=>AIRPORT_ROAD_TILES.includes(f.index),{transit:1},true)],
  [regionalEvent('교외 주택지','🏠','중심 도시 주변 들판에 집이 늘어 더 많은 사람이 살 수 있어요.',f=>f.plain&&f.irrigated,{capacity:34},true)],
  [regionalEvent('저지대 항만 침수','🌊','해일이 낮은 부두를 덮치면서 항만 일자리와 정착 공간이 줄어요.',f=>f.lowCoast,{jobs:-2,capacity:-50,shock:-.26}),
   regionalEvent('내륙 대피소','🛖','해안에서 떠난 주민을 위해 물이 있는 내륙에 대피소가 열려요.',f=>f.irrigated&&!f.coast,{capacity:38,growth:.06})],

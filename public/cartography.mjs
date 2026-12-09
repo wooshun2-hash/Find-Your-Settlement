@@ -1,5 +1,5 @@
 
-import {cells,RAIL_TURN,HIGH_SPEED_TURN,HARBOR_TURN,CONTAINER_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,roadDevelopment,settlementStyle,isLowCoast,MINE_TURN,DAM_TURN,AIRPORT_TURN,MINE_TILES,DAM_TILE,AIRPORT_TILE,AIRPORT_ROAD_TILES} from '/rules.mjs';
+import {cells,RAIL_TURN,HIGH_SPEED_TURN,HARBOR_TURN,CONTAINER_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,roadDevelopment,settlementStyle,isLowCoast,MINE_TURN,DAM_TURN,AIRPORT_TURN,MINE_TILES,DAM_TILE,AIRPORT_TILE,MINE_SITES,DAM_SITE,AIRPORT_SITE,AIRPORT_ROAD} from '/rules.mjs';
 import {waterBits} from '/terrain-mask.mjs';
 
 const width=1200,height=800,cellW=width/9,cellH=height/7;
@@ -89,13 +89,10 @@ const siteSlots=cells.map((cell,index)=>{
  return chosen;
 });
 // Facility anchor positions are in the same 1200×800 world coordinates as roads.
-const mineSites=new Map([[12,[448,180]],[38,[323,515]]]);
-const damSite=[615,516];
-const airportSite=[866,420];
-const airportRoad=[[866,410],[842,389],[795,387],[747,386],[725,366],[710,330]];
+const mineSites=MINE_SITES,damSite=DAM_SITE,airportSite=AIRPORT_SITE,airportRoad=AIRPORT_ROAD;
 function facilityPositions(index,turn){
  const points=[];
- if(turn>=MINE_TURN&&MINE_TILES.includes(index))points.push(mineSites.get(index));
+ if(turn>=MINE_TURN&&MINE_TILES.includes(index))points.push(mineSites[index]);
  if(turn>=DAM_TURN&&index===DAM_TILE)points.push(damSite);
  if(turn>=AIRPORT_TURN&&index===AIRPORT_TILE)points.push(airportSite);
  return points;
@@ -494,7 +491,7 @@ function drawMap(canvas,pop,turn,mode){
  if(turn>=AIRPORT_TURN)drawAirportRoad(ctx);
  if(turn>=RAIL_TURN)drawRail(ctx,turn>=HIGH_SPEED_TURN);
  if(turn>=HARBOR_TURN)portSites.forEach((site,index)=>{if(site)drawPort(ctx,site,turn,index)});
- if(turn>=MINE_TURN)for(const i of MINE_TILES)drawMine(ctx,mineSites.get(i));
+ if(turn>=MINE_TURN)for(const i of MINE_TILES)drawMine(ctx,mineSites[i]);
  if(turn>=DAM_TURN)drawDam(ctx,damSite);
  if(turn>=AIRPORT_TURN)drawAirport(ctx,airportSite);
  for(const [index,n] of pop.entries()){
