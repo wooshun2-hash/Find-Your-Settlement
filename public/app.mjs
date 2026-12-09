@@ -1,5 +1,6 @@
 
 import {phases,chapters,years,turnEvents,eventPopulationChanges,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,terrainName as koTerrainName,cells,empty,grant,details as koDetails,sum,resolve,roadDevelopment as koRoadDevelopment,settlementStyle as koSettlementStyle,isLowCoast} from '/rules.mjs';
+import {roomQRPath} from '/room-qr.mjs';
 import {hasHarbor,hasRailStation,paintMaps,settlementPoint} from '/cartography.mjs';
 import {isEn,langPrefix,enChapters,enPhases,enTerrain,enLandmarks,trTerrainName,trDetails,trSettlement,trRoad,trTurnEvents} from '/i18n.mjs';
 
@@ -63,6 +64,10 @@ const names=isEn?enLandmarks:{22:'푸른강 상류',23:'물굽이 들판',31:'�
 const nameAt=i=>names[i]||(isEn?enTerrain[cells[i].kind]:terrain[cells[i].kind][0]);
 const btn=(name,action,classes='button',more='')=>'<button type="button" class="'+classes+'" data-do="'+action+'" '+more+'>'+name+'</button>';
 const inviteURL=()=>location.origin+langPrefix+'?room='+state.code;
+function inviteQR(){
+ const path=roomQRPath(inviteURL());
+ return path?`<div class="invite-qr"><svg role="img" aria-label="${L('학생 입장 QR 코드','Student join QR code')}" viewBox="-4 -4 45 45" shape-rendering="crispEdges"><rect x="-4" y="-4" width="45" height="45" fill="#fff"/><path d="${path}" fill="#102b25"/></svg><div><strong>${L('QR로 바로 입장','Scan to Join')}</strong><p>${L('학생 기기의 카메라로 찍으면 이 방에 바로 접속해요.','Scan with a student device to open this room.')}</p></div></div>`:'';
+}
 const eventSites=[22,21,31,22,25,42,40,30,25,4,4,22,30,42,40,25,23,22,44,22,38,43,52,57];
 const compactMap=matchMedia('(max-width: 680px) and (orientation: portrait)');
 const wideMap=matchMedia('(min-width: 1024px)');
@@ -122,7 +127,7 @@ function waiting(){
        <strong>${state.code}</strong>
        ${host?btn(L('코드 복사','Copy Code'),'copy-code','button glass invite-copy-code'):''}
      </div>
-     ${host?`<div class="invite-share"><label class="field">${L('학생 입장 링크','Student Join Link')}<input id="invite" readonly value="${esc(inviteURL())}"></label>${btn(L('링크 복사','Copy Link'),'copy','button secondary')}</div>
+     ${host?`${inviteQR()}<div class="invite-share"><label class="field">${L('학생 입장 링크','Student Join Link')}<input id="invite" readonly value="${esc(inviteURL())}"></label>${btn(L('링크 복사','Copy Link'),'copy','button secondary')}</div>
      <div class="invite-actions"><small>${state.players.length?L(`${state.players.length}개 탐험대가 준비되었어요.`,`${state.players.length} ${state.players.length===1?'team is':'teams are'} ready.`):L('학생이 한 명 이상 들어오면 시작할 수 있어요.','At least one student must join before starting.')}</small>${btn(L('탐험 시작','Start Expedition'),'advance','button primary',state.players.length?'':'disabled')}</div>`:''}
    </section>
    <section class="card waiting-list"><h2><span>${L('입장한 탐험대','Joined Teams')}</span><span class="count">${L(`${state.players.length}팀`,`${state.players.length}`)}</span></h2>${rank()}</section>
@@ -238,7 +243,7 @@ function timeline(t){
  return `<div class="timeline" aria-label="${L('시대 진행','Era Timeline')}">`+(isEn?enChapters:chapters).map((label,i)=>`<div class="era ${i<chapter?'past':i===chapter?'current':''}" ${i===chapter?'aria-current="step"':''}><span>${i<chapter?'✓':roman[i]}</span><b>${label}</b></div>`).join('')+'</div>';
 }
 function turnClock(){
- if(state.waitingForConfirm)return `<div class="turn-clock clock-wait"><small>${L('사건 확인','Confirming')}</small><strong>${state.confirmed}/${state.players.length}${isEn?'':'팀'}</strong></div>`;
+ if(state.waitingForConfirm)return `<div class="turn-clock clock-wait"><small>${L('사건 확인','Confirming')}</small><strong>${L('교사 대기','Teacher')}</strong></div>`;
  return state.deadline?`<div class="turn-clock"><small>${L('남은 시간','Time Left')}</small><time id="turn-clock" aria-label="${L('이번 턴 남은 시간','Time Remaining This Turn')}"></time></div>`:'';
 }
 function paintClock(){
@@ -293,7 +298,7 @@ function eventCard(t){
   ${changes?`<p class="round-change-note">${L(`나라 전체의 기본 변화 ${signedPopulation(changes.basic)}에 사건을 위에서부터 하나씩 반영했어요.`,`Base national change (${signedPopulation(changes.basic)}) followed by each event above in order.`)}</p>`:''}
   ${eventImpact(t,eventSites[t])}
   </div><footer class="round-footer"><p class="round-error" role="alert"></p>
-  ${btn(L('확인하고 계속하기','Confirm & Continue'),'event-confirm','button primary full round-confirm')}</footer>`;
+  ${!solo&&!state.host&&state.needsConfirm?`<div class="round-teacher-wait" role="status"><strong>${L('선생님의 진행을 기다려 주세요','Waiting for your teacher')}</strong><span>${L('선생님이 확인하고 계속하기를 누르면 모두 함께 넘어가요.','The teacher will continue for everyone.')}</span></div>`:btn(L('확인하고 계속하기','Confirm & Continue'),'event-confirm','button primary full round-confirm')}</footer>`;
 }
 function syncGameDialog(){
  const scene=app.querySelector('.immersion');
@@ -319,15 +324,17 @@ function paintEvent(){
   syncGameDialog();
   return;
  }
- if(roundDialog.dataset.turn!==String(t)){
+ const locked=!solo&&!state.host&&state.needsConfirm;
+ if(roundDialog.dataset.turn!==String(t)||roundDialog.dataset.locked!==String(locked)){
   roundDialog.innerHTML=eventCard(t);
   roundDialog.dataset.turn=t;
+  roundDialog.dataset.locked=String(locked);
  }
  if(!roundDialog.open){
   if(modal.open)modal.close();
   clearNotice();
   openDialog(roundDialog);
-  roundDialog.querySelector('button')?.focus({preventScroll:true});
+  (roundDialog.querySelector('button')||roundDialog.querySelector('.round-scroll'))?.focus({preventScroll:true});
  }
 }
 function fullMode(){return Boolean(document.fullscreenElement)}
@@ -411,7 +418,7 @@ function mapPanelButton(label,id){
 function mapWindow(t,pop){
  const title={host:L('턴 진행','Host Controls'),rank:L('인구 순위','Population Ranking'),legend:L('지도 정보','Map Info'),menu:L('게임 메뉴','Game Menu')}[mapPanel];
  const content={
-  host:()=>`<p>${state.waitingForConfirm?L('학생들이 지난 사건을 읽고 있어요. 모두 확인하면 타이머가 시작돼요.','Students are reading the event results. The timer starts once everyone confirms.'):L('전원이 제출하거나 시간이 끝나면 자동으로 진행돼요.','The turn advances automatically when all teams submit or time runs out.')}</p>`,
+  host:()=>`<p>${state.waitingForConfirm?L('학생들이 지난 사건을 읽고 있어요. 선생님이 확인하고 계속하기를 누르면 모두의 타이머가 시작돼요.','Students are reading the event results. Confirm to start the timer for everyone.'):L('전원이 제출하거나 시간이 끝나면 자동으로 진행돼요.','The turn advances automatically when all teams submit or time runs out.')}</p>`,
   rank,
   legend:()=>`<div class="section-label">${L('지형 · 교통 범례','Terrain & Transit Legend')}</div><div class="map-key">${legend(t-1)}</div><div class="section-label" style="margin-top:14px">${L('시대 연대기','Era Timeline')}</div>${timeline(t)}`,
   menu:()=>`<p class="menu-desc">${L('탐험 규칙을 다시 보거나 첫 화면으로 이동할 수 있어요.','Review the game rules or return to the start screen.')}</p><div class="map-menu-actions">${btn(L('게임 방법','How to Play'),'guide','map-action')}${btn(L('첫 화면으로','Home'),'home','map-action')}</div>`
@@ -655,6 +662,11 @@ function apply(next){
    if(modal.open)modal.close();
   }
  }
+ if(!changed&&previous?.needsConfirm&&!next.needsConfirm){
+  eventOpen=false;
+  if(next.turn>=0&&next.turn<ROUND_COUNT&&!next.host&&wideMap.matches)mapPanel='inspect';
+ }
+ if(!solo&&next.needsConfirm)eventOpen=true;
  if(JSON.stringify(state)===JSON.stringify(next))return;
  state=next;render();
  if(changed){
@@ -693,6 +705,7 @@ async function submitPlacement(decision=null){
  }
 }
 async function confirmEvent(){
+ if(!solo&&!state.host&&state.needsConfirm)return;
  eventOpen=false;
  if(state.needsConfirm){
   if(solo){
@@ -831,6 +844,7 @@ document.addEventListener('click',async event=>{
  }
  const [action,arg]=(el.dataset.do||'').split(':');
  if(!action)return;
+ if(!solo&&!state?.host&&state?.needsConfirm&&roundDialog.open&&action!=='fullscreen')return;
  if(action==='fullscreen'){
   toggleFullscreen();
   return;

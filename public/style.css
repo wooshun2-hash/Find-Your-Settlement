@@ -1184,3 +1184,5 @@ body:has(#app[data-screen="play"]) #notice{bottom:80px}
  display:inline-block;margin-left:5px;padding:1px 6px;border-radius:999px;
  background:#fde8e2;color:#a83826;border:1px solid #f2bfb1;font-size:.72rem;font-weight:800;vertical-align:middle
 }
+
+.invite-qr{display:flex;align-items:center;gap:20px;padding:14px;margin:12px 0;background:#fff;border:1px solid #d7e4df;border-radius:16px;color:#183b32}.invite-qr svg{display:block;width:208px;height:208px;max-width:55%;flex:0 0 auto}.invite-qr p{margin:5px 0 0;color:#4c665b;font-size:14px;line-height:1.5}.invite-qr strong{font-size:18px}.round-teacher-wait{display:grid;gap:5px;text-align:center;padding:12px;border:1px solid #c8ded6;background:#eaf4ef;color:#214a3d;border-radius:12px}.round-teacher-wait span{font-size:13px;line-height:1.4}@media(max-width:520px){.invite-qr{flex-direction:column;text-align:center;gap:8px}.invite-qr svg{max-width:100%;width:190px;height:190px}}

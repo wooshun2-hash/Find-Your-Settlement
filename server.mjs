@@ -24,6 +24,7 @@ const enErrors={
  '이미 턴이 바뀌었어요. 화면을 확인해 주세요.':'The turn has already advanced. Please check your screen.',
  '새로운 사건이 열렸어요.':'A new event has already opened.',
  '교사만 다음 턴을 열 수 있어요.':'Only the teacher can open the next turn.',
+ '교사만 사건을 확인하고 계속할 수 있어요.':'Only the teacher can confirm the event and continue.',
  '사건을 확인한 뒤 다음 턴을 열 수 있어요.':'Please confirm the event before opening the next turn.',
  '학생만 배치할 수 있어요.':'Only students can place settlers.',
  '사건 확인이 끝난 뒤에 배치할 수 있어요.':'Please wait until event confirmation is finished.',
@@ -39,9 +40,9 @@ function view(room,key,at=Date.now()){
  const host=room.host===key;
  if(!host&&!me)fail('이 방에 먼저 입장해 주세요.',403);
  const revealed=room.revealTurn??-1;
- const seen=host?room.hostSeenTurn:me.seenTurn;
+ const seen=room.hostSeenTurn;
  return {code:room.code,turn:room.turn,host,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,needsConfirm:(seen??-1)<revealed,
-  waitingForConfirm:waitingForConfirm(room),confirmed:room.players.filter(p=>(p.seenTurn??-1)>=revealed).length,
+  waitingForConfirm:waitingForConfirm(room),confirmed:(seen??-1)>=revealed?room.players.length:0,
   me:me&&{id:me.id,pop:me.pop,draft:me.draft,history:me.history,lastPlacement:me.lastPlacement,
    placementNote:me.placementNote,lastPlacementNote:me.lastPlacementNote},
   players:room.players.map(p=>({id:p.id,name:p.name,score:sum(p.pop),ready:p.draft!==null,online:!isOffline(p,at)})).sort((a,b)=>b.score-a.score)};
@@ -50,6 +51,8 @@ function newPlayer(n,name,at){return {id:n,key:token(),name,pop:empty(),draft:nu
 function bad(){fail('방 코드나 접속 상태를 확인해 주세요.',404)}
 function readRoom(row){
  const room=JSON.parse(row.body);
+ // Preserve already-running turns in older rooms.
+ if(room.revealTurn!==undefined&&room.deadline!==null&&(room.hostSeenTurn??-1)<room.revealTurn)room.hostSeenTurn=room.revealTurn;
  for(const player of room.players){
   player.pop=alignPopulation(player.pop);
   player.draft=alignPopulation(player.draft);
@@ -192,10 +195,13 @@ export function handler(store,now=Date.now){
      if(room.turn!==body.turn)fail('이미 턴이 바뀌었어요. 화면을 확인해 주세요.',409);
      if(active(room)&&room.deadline!==null&&room.deadline<=at)continue;
      if(action==='confirm'){
+      if(!current.host)fail('교사만 사건을 확인하고 계속할 수 있어요.',403);
       if(!Number.isInteger(body.eventTurn)||body.eventTurn!==room.revealTurn)fail('새로운 사건이 열렸어요.',409);
-      if(current.host)room.hostSeenTurn=body.eventTurn;
-      else mePlayer.seenTurn=body.eventTurn;
-      if(waitingForConfirm(room)&&room.players.every(p=>(p.seenTurn??-1)>=room.revealTurn))startTimer(room,at);
+      if(current.needsConfirm){
+       room.hostSeenTurn=body.eventTurn;
+       for(const player of room.players)player.seenTurn=body.eventTurn;
+       if(waitingForConfirm(room))startTimer(room,at);
+      }
      }else if(action==='open'){
       if(!current.host)fail('교사만 다음 턴을 열 수 있어요.',403);
       if(current.needsConfirm||!waitingForConfirm(room))fail('사건을 확인한 뒤 다음 턴을 열 수 있어요.',409);
