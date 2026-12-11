@@ -19,3 +19,17 @@ jobs:
       - run: node build.mjs
       - run: node smoke.mjs
       - run: node verify-http.mjs
+      - name: Verify live classroom on Workers
+        timeout-minutes: 4
+        run: |
+          wrangler() { npm exec --yes --package=wrangler@4.173.1 -- wrangler "$@"; }
+          wrangler d1 execute settlement-atlas-classroom --local --file drizzle/0000_rooms.sql
+          wrangler d1 execute settlement-atlas-classroom --local --command "$(node realtime-test.mjs --legacy-sql)"
+          wrangler dev --local --ip 127.0.0.1 --port 48174 > "$RUNNER_TEMP/settlement-worker.log" 2>&1 &
+          worker=$!
+          trap 'kill "$worker" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:48174/ -o /dev/null 2>/dev/null; then break; fi
+            sleep 1
+          done
+          node realtime-test.mjs || { cat "$RUNNER_TEMP/settlement-worker.log"; exit 1; }

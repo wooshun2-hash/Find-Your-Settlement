@@ -2,7 +2,8 @@
 import http from 'node:http';
 import {networkInterfaces} from 'node:os';
 import {DatabaseSync} from 'node:sqlite';
-import {handler} from './dist/server/index.js';
+import {handler} from './dist/server/game.mjs';
+import {assets} from './dist/server/assets.mjs';
 const database=new DatabaseSync(new URL('./rooms.sqlite',import.meta.url));
 database.exec('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, body TEXT NOT NULL, rev INTEGER NOT NULL, expires INTEGER NOT NULL)');
 const read=database.prepare('SELECT body,rev FROM rooms WHERE code=? AND expires>?');
@@ -12,7 +13,7 @@ const run=handler({
  read:code=>read.get(code,Date.now()),
  create:room=>create.run(room.code,JSON.stringify(room),Date.now()+86400000).changes===1,
  save:(room,rev)=>save.run(JSON.stringify(room),room.code,rev).changes===1
-});
+},Date.now,assets);
 const port=Number(process.env.ATLAS_PORT??4173);
 http.createServer(async (req,res)=>{
  try{
