@@ -97,7 +97,8 @@ function intro(){
   <article><div class="step-head"><span class="step-icon mint" aria-hidden="true">⌖</span><span class="step-num" aria-hidden="true">I</span></div><div><h2>${L('살 곳 고르기','Choose Where to Live')}</h2><p>${L('지형과 물, 교통과 일자리를 비교해 첫 정착지를 정해요.','Compare terrain, water, transit, and jobs to pick your first settlement.')}</p></div></article>
   <article><div class="step-head"><span class="step-icon peach" aria-hidden="true">◷</span><span class="step-num" aria-hidden="true">II</span></div><div><h2>${L('시대의 변화 보기','Watch Eras Unfold')}</h2><p>${L(`${ROUND_COUNT}턴 동안 역사의 사건이 마을과 도시를 바꿔요.`,`Across ${ROUND_COUNT} turns, historical events reshape villages and cities.`)}</p></div></article>
   <article><div class="step-head"><span class="step-icon blue" aria-hidden="true">◎</span><span class="step-num" aria-hidden="true">III</span></div><div><h2>${L('실제 지도와 비교하기','Compare with the Real World')}</h2><p>${L('세계에서 사람이 모여 사는 곳과 내 대륙을 비교해 봐요.','Compare your continent with real-world population density maps.')}</p></div></article>
- </section>`;
+ </section>
+ <footer style="margin-top:16px;text-align:right"><a href="https://chubbyedu.com/${isEn?'en/':''}?utm_source=settlement&amp;utm_medium=referral&amp;utm_campaign=app_footer" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:13px;font-weight:600;text-decoration:none"><span>ChubbyEdu · ${L('다른 수업 도구 둘러보기','Explore more teaching tools')}</span><span aria-hidden="true">↗</span></a></footer>`;
 }
 function rank(){
  if(!state.players.length)return `<div class="empty-roster"><span class="empty-crest" aria-hidden="true">✧</span><p class="empty-list">${L('아직 입장한 탐험대가 없어요.<br><small>학생들이 방 코드로 들어오면 이곳에 표시돼요.</small>','No teams have joined yet.<br><small>Students will appear here once they enter the room code.</small>')}</p></div>`;
