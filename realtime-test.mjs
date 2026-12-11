@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {cells,grant} from './rules.mjs';
+import {cells,empty,grant} from './rules.mjs';
 
-// Run against a local Wrangler instance initialized with drizzle/0000_rooms.sql.
+const legacyCode='LEGACY';
+const legacyHost='legacy-test-host', legacyPlayer='legacy-test-student';
+const legacyPopulation=empty();
+legacyPopulation[22]=123;
+if(process.argv[2]==='--legacy-sql'){
+ const room={
+  code:legacyCode,host:legacyHost,turn:1,turnSeconds:60,deadline:null,revealTurn:0,
+  lastAdvance:{turn:0,reason:'all',submitted:1},
+  players:[{id:1,key:legacyPlayer,name:'Existing team',pop:legacyPopulation,history:[legacyPopulation],draft:null,lastSeen:Date.now()}]
+ };
+ console.log(`INSERT INTO rooms VALUES ('${legacyCode}', '${JSON.stringify(room)}', 7, ${Date.now()+86400000});`);
+ process.exit(0);
+}
+
+// Run against a local Wrangler instance initialized with the migration and legacy fixture.
 const origin=process.argv[2]??'http://127.0.0.1:48174';
 const connected=[];
-async function call(path,body,key,status=200){
+async function call(path,body,key,status=200,live=true){
  const response=await fetch(origin+'/api/'+path,{
   method:body?'POST':'GET',
   headers:key?{Authorization:'Bearer '+key}:{},
@@ -14,7 +28,7 @@ async function call(path,body,key,status=200){
  });
  const data=await response.json();
  assert.equal(response.status,status,JSON.stringify(data));
- assert.equal(response.headers.get('X-Atlas-Live'),'1');
+ assert.equal(response.headers.get('X-Atlas-Live'),live?'1':null);
  return data;
 }
 function connect(code,key){
@@ -50,6 +64,19 @@ try{
   assert.equal(asset.headers.get('X-Atlas-Live'),null);
   await asset.arrayBuffer();
  }
+
+ const existing=await call(legacyCode,undefined,legacyPlayer,200,false);
+ assert.equal(existing.revision,undefined);
+ assert.equal(existing.turn,1);
+ assert.equal(existing.needsConfirm,true);
+ assert.deepEqual(existing.me.history,[legacyPopulation]);
+ await call(legacyCode+'/live',undefined,legacyPlayer,404,false);
+ await call(legacyCode+'/confirm',{turn:1,eventTurn:0},legacyHost,200,false);
+ const continued=await call(legacyCode,undefined,legacyPlayer,200,false);
+ assert(continued.deadline>Date.now());
+ assert.equal(continued.needsConfirm,false);
+ assert.deepEqual(continued.me.history,[legacyPopulation]);
+ console.log('Passed: a room created by the old version retains its session, turn and history on the existing HTTP path.');
 
  const host=await call('create',{turnSeconds:60},null,201);
  const code=host.state.code;

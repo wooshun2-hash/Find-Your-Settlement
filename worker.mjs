@@ -4,6 +4,7 @@ import {currentRoom,d1Store,handler,member,OFFLINE_MS,roster,view} from './game.
 
 const protocol='settlement-v1';
 const roomPath=/^\/api\/([A-Z2-9]{6})(?:\/([a-z]+))?$/;
+const roomModes=new Map();
 
 function enableLive(response){
  response.headers.set('X-Atlas-Live','1');
@@ -17,10 +18,36 @@ export default {async fetch(request,env){
   const {assets}=await import('./assets.mjs');
   return handler(d1Store(env.DB),Date.now,assets)(request);
  }
+ const db=d1Store(env.DB);
+ if(!env.ROOMS)return handler(db)(request);
+ if(url.pathname==='/api/create'){
+  const response=await handler({...db,create:room=>db.create({...room,realtime:true}),revisions:true})(request);
+  return enableLive(response);
+ }
  const match=url.pathname.match(roomPath);
- if(env.ROOMS&&match)return env.ROOMS.getByName(match[1]).fetch(request);
- const response=await handler(d1Store(env.DB))(request);
- return env.ROOMS&&url.pathname==='/api/create'?enableLive(response):response;
+ if(!match)return handler(db)(request);
+ const code=match[1];
+ const cached=roomModes.get(code);
+ if(cached?.expires>Date.now()){
+  return cached.realtime?env.ROOMS.getByName(code).fetch(request):handler(db)(request);
+ }
+
+ // Keep each existing room on its original HTTP path until it expires.
+ let row=await db.read(code);
+ if(row){
+  const realtime=JSON.parse(row.body).realtime===true;
+  if(roomModes.size>=256)roomModes.clear();
+  roomModes.set(code,{expires:row.expires,realtime});
+  if(realtime)return env.ROOMS.getByName(code).fetch(request);
+ }
+ const read=readCode=>{
+  // The HTTP handler can reuse this read, then fetch a fresh revision on retries.
+  if(row===undefined)return db.read(readCode);
+  const first=row;
+  row=undefined;
+  return first;
+ };
+ return handler({...db,read})(request);
 }};
 
 export class ClassroomRoom extends DurableObject {
@@ -33,6 +60,7 @@ export class ClassroomRoom extends DurableObject {
   this.store={
    ...db,
    connected:this.connected,
+   revisions:true,
    read:async code=>{
     if(this.cached?.until>Date.now())return this.cached.row;
     const row=await db.read(code);
@@ -41,7 +69,7 @@ export class ClassroomRoom extends DurableObject {
    },
    save:async (room,rev,change)=>{
     const body=JSON.stringify(room);
-    if(!await db.save(room,rev,body)){
+    if(!await db.save(room,rev,{body})){
      this.cached=null;
      return false;
     }

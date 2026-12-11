@@ -117,6 +117,7 @@ export async function currentRoom(store,code,now,authorize=()=>{}){
  fail('요청이 몰렸어요. 한 번 더 눌러 주세요.',503);
 }
 export function handler(store,now=Date.now,assets={}){
+ const revision=rev=>store.revisions?rev:undefined;
  return async request=>{
   const url=new URL(request.url);
   const key=request.headers.get('Authorization')?.replace(/^Bearer /,'');
@@ -134,7 +135,7 @@ export function handler(store,now=Date.now,assets={}){
     for(let attempt=0;attempt<5;attempt++){
      const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>alphabet[n%32]).join('');
      const room={code,host:token(),turn:-1,turnSeconds,deadline:null,lastAdvance:null,players:[]};
-     if(await store.create(room))return json({key:room.host,state:view(room,room.host,now(),store.connected,0)},201);
+     if(await store.create(room))return json({key:room.host,state:view(room,room.host,now(),store.connected,revision(0))},201);
     }
     fail('방을 만들 수 없어요. 잠시 뒤 다시 시도해 주세요.',503);
    }
@@ -156,10 +157,10 @@ export function handler(store,now=Date.now,assets={}){
     if(me&&!store.connected?.(key)&&(at-(me.lastSeen??0))>=HEARTBEAT_WRITE_MS){
      me.lastSeen=at;
      try{
-      if(await store.save(room,rev,{expires}))return json(view(room,key,at,store.connected,rev+1));
+      if(await store.save(room,rev,{expires}))return json(view(room,key,at,store.connected,revision(rev+1)));
      }catch{}
     }
-    return json(view(room,key,at,store.connected,rev));
+    return json(view(room,key,at,store.connected,revision(rev)));
    }
    if(!action||request.method!=='POST')fail('지원하지 않는 요청이에요.',405);
    const body=await request.json().catch(()=>null);
@@ -228,7 +229,7 @@ export function handler(store,now=Date.now,assets={}){
       finishTurn(room,'teacher',at);
      }
     }
-    if(await store.save(room,rev,{action,key,expires}))return json({key:session,state:view(room,session,at,store.connected,rev+1)});
+    if(await store.save(room,rev,{action,key,expires}))return json({key:session,state:view(room,session,at,store.connected,revision(rev+1))});
    }
    fail('요청이 몰렸어요. 한 번 더 눌러 주세요.',503);
   }catch(error){
@@ -242,6 +243,6 @@ export function d1Store(db){
  return {
   read:code=>db.prepare('SELECT body,rev,expires FROM rooms WHERE code=? AND expires>?').bind(code,Date.now()).first(),
   create:async room=>(await db.prepare('INSERT INTO rooms(code,body,rev,expires) VALUES(?,?,0,?) ON CONFLICT DO NOTHING').bind(room.code,JSON.stringify(room),Date.now()+86400000).run()).meta.changes===1,
-  save:async(room,rev,body=JSON.stringify(room))=>(await db.prepare('UPDATE rooms SET body=?,rev=rev+1 WHERE code=? AND rev=?').bind(body,room.code,rev).run()).meta.changes===1
+  save:async(room,rev,{body=JSON.stringify(room)}={})=>(await db.prepare('UPDATE rooms SET body=?,rev=rev+1 WHERE code=? AND rev=?').bind(body,room.code,rev).run()).meta.changes===1
  };
 }
