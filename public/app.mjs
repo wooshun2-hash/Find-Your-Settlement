@@ -52,6 +52,9 @@ let state=null, allocation=empty(), selected=22, solo=false, pending=false, poll
 let mapMode='terrain', showGrid=false, review=ROUND_COUNT-1, reflection='', noticeTimer;
 let clockOffset=0, forceTurn=null, rejoinTimer=null, rejoinLookup=0;
 let eventOpen=false;
+let liveAvailable=false, liveSocket=null, liveReady=false, liveRetry=0, liveFailures=0;
+let liveRevision=-1;
+const liveUpdates=[];
 let mapPanel=null;
 
 const number=n=>n.toLocaleString(isEn?'en-US':'ko-KR');
@@ -383,7 +386,7 @@ function gameplay(){
  const deployed=sum(allocation);
  const budget=grant(t);
  const stats=host
-  ?`<span class="headline-stat"><small>${L('제출 완료','Submitted')}</small><strong>${ready}/${state.players.length}${isEn?'':'<small>팀</small>'}</strong></span>`
+  ?`<span class="headline-stat"><small>${L('제출 완료','Submitted')}</small><strong data-submission-count>${ready}/${state.players.length}${isEn?'':'<small>팀</small>'}</strong></span>`
   :`<div class="headline-stat" role="group" aria-label="${L('정착 인구','Settled Population')}"><span class="stat-crest" aria-hidden="true">♛</span><small class="stat-country" title="${esc(country??L('내 나라','My Nation'))}">${esc(country??L('내 나라','My Nation'))}</small><strong>${number(sum(pop))}${isEn?'':'<small>명</small>'}</strong>${t>0?'<span class="difference '+(diff<0?'decline':'')+'">'+(diff>=0?'+':'')+number(diff)+'</span>':''}</div>`;
  return `<section class="immersion" aria-label="${L('아르카 대륙 게임 화면','Arka Continent Game Screen')}"><div class="map-workspace ${mapPanel?'has-panel':''}">
   <header class="map-head">
@@ -661,9 +664,15 @@ async function api(path,body,key=session?.key){
  if(serverTime)clockOffset=Number(serverTime)-Date.now();
  const data=await res.json();
  if(!res.ok)throw Object.assign(new Error(data.error),{status:res.status});
+ if(path==='create'||data.code||data.state)liveAvailable=res.headers.get('X-Atlas-Live')==='1';
  return data;
 }
-function apply(next){
+function apply({revision,serverTime,...next}){
+ if(revision!==undefined){
+  if(revision<liveRevision)return;
+  liveRevision=revision;
+ }
+ if(serverTime)clockOffset=serverTime-Date.now();
  const previous=state;
  const changed=previous?.turn!==next.turn;
  if(changed){
@@ -683,6 +692,7 @@ function apply(next){
  if(!solo&&next.needsConfirm)eventOpen=true;
  if(JSON.stringify(state)===JSON.stringify(next))return;
  state=next;render();
+ if(roomFinished())stopLive();
  if(changed){
   window.scrollTo({top:0});
   if(previous?.turn>=0&&!solo&&next.lastAdvance&&!eventOpen){
@@ -693,11 +703,16 @@ function apply(next){
 }
 function enter(data){
  stopRejoinPoll();
+ stopLive();
+ liveRevision=-1;
+ liveFailures=0;
+ liveRetry=0;
  session={key:data.key,code:data.state.code};
  saveSession(session.code,session);
  history.replaceState(null,'',langPrefix+'?room='+session.code);
  if(modal.open)modal.close();
  apply(data.state);
+ connectLive();
 }
 function startSolo(name){
  solo=true;session=null;selected=22;mapMode='terrain';mapPanel=wideMap.matches?'inspect':null;showGrid=false;review=ROUND_COUNT-1;reflection='';
@@ -786,7 +801,7 @@ modal.addEventListener('submit',async event=>{
   const code=String(data.get('room')).trim().toUpperCase();
   if(!/^[A-Z2-9]{6}$/.test(code))throw new Error(L('6자리 방 코드를 확인해 주세요.','Please check the 6-character room code.'));
   enter(await api(code+'/join',{name},null));
- }catch(error){feedback.textContent=error.message}finally{pending=false}
+ }catch(error){feedback.textContent=error.message}finally{pending=false;flushLive()}
 });
 modal.addEventListener('close',()=>{
  if(modal.open)return;
@@ -911,19 +926,96 @@ document.addEventListener('click',async event=>{
    await submitPlacement(null);
   }else if(action==='advance')await advance();
   else if(action==='force')await advance(true);
- }catch(error){note(error.message)}finally{pending=false}
+ }catch(error){note(error.message)}finally{pending=false;flushLive()}
 });
 function goHome(){
  sendDepart();
+ stopLive();
  clearSession(session?.code);
  if(modal.open)modal.close();
  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
  if(!standalone){location.href=langPrefix;return}
  eventOpen=false;mapPanel=null;solo=false;state=null;render();window.scrollTo({top:0});
 }
-window.addEventListener('pagehide',sendDepart);
+function roomFinished(){
+ return state?.turn>=ROUND_COUNT&&!state.needsConfirm;
+}
+function stopLive(){
+ const socket=liveSocket;
+ liveSocket=null;
+ liveReady=false;
+ liveUpdates.length=0;
+ socket?.close();
+}
+function applyLive(update){
+ if(update.code){
+  apply(update);
+  return;
+ }
+ const {revision,players,confirmed}=update;
+ if(!state||revision<liveRevision)return;
+ liveRevision=revision;
+ if(JSON.stringify(state.players)===JSON.stringify(players)&&state.confirmed===confirmed)return;
+ state={...state,players,confirmed};
+ if(app.dataset.screen!=='play'){
+  render();
+  return;
+ }
+ const count=app.querySelector('[data-submission-count]');
+ if(count)count.innerHTML=players.filter(player=>player.ready).length+'/'+players.length+(isEn?'':'<small>팀</small>');
+ const openRank=mapPanel==='rank'&&app.querySelector('.map-window-body .rank');
+ if(openRank)openRank.outerHTML=rank();
+}
+function flushLive(){
+ if(pending)return;
+ while(liveUpdates.length)applyLive(liveUpdates.shift());
+}
+function connectLive(){
+ if(!session||!liveAvailable||liveSocket||roomFinished()||Date.now()<liveRetry||typeof WebSocket==='undefined')return;
+ const url=new URL('/api/'+session.code+'/live',location.href);
+ url.protocol=location.protocol==='https:'?'wss:':'ws:';
+ const socket=new WebSocket(url,['settlement-v1',session.key]);
+ liveSocket=socket;
+ let lastSignal=Date.now();
+ const handshake=setTimeout(()=>{if(liveSocket===socket&&!liveReady)socket.close()},5000);
+ const heartbeat=setInterval(()=>{
+  if(liveSocket!==socket||!liveReady)return;
+  if(Date.now()-lastSignal>35000)socket.close();
+  else socket.send('ping');
+ },20000+Math.random()*2000);
+ socket.addEventListener('message',event=>{
+  if(liveSocket!==socket)return;
+  lastSignal=Date.now();
+  if(event.data==='pong')return;
+  const update=JSON.parse(event.data);
+  if(!liveReady&&!update.code)return;
+  liveReady=true;
+  liveFailures=0;
+  liveUpdates.push(update);
+  flushLive();
+ });
+ socket.addEventListener('close',()=>{
+  clearTimeout(handshake);
+  clearInterval(heartbeat);
+  if(liveSocket!==socket)return;
+  stopLive();
+  liveFailures++;
+  liveRetry=Date.now()+Math.min(30000,1000*2**liveFailures)+Math.random()*500;
+  refresh();
+ });
+}
+window.addEventListener('pagehide',()=>{
+ if(!liveReady)sendDepart();
+ stopLive();
+});
+window.addEventListener('pageshow',event=>{if(event.persisted)refresh()});
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState!=='visible')return;
+ if(liveReady&&liveSocket.readyState===WebSocket.OPEN)liveSocket.send('ping');
+ else refresh();
+});
 async function refresh(){
- if(!session||solo||pending||polling)return;
+ if(!session||solo||pending||polling||roomFinished()||liveReady)return;
  polling=true;
  const active=session, current=state;
  try{
@@ -933,11 +1025,12 @@ async function refresh(){
   if(session===active&&(error.status===404||error.status===403)){
    const lostCode=active.code;
    clearSession(lostCode);
-   session=null;state=null;render();
+   stopLive();
+   session=null;state=null;liveRevision=-1;render();
    note(error.message);
    if(error.status===403&&lostCode)askPlayer(false,lostCode);
   }
- }finally{polling=false}
+ }finally{polling=false;connectLive()}
 }
 render();
 if(!standalone){

@@ -1,9 +1,8 @@
 
 import {ROUND_COUNT,DEFAULT_TURN_SECONDS,TURN_SECONDS,sum,empty,resolve,allocationOkay,alignPopulation} from './rules.mjs';
-import {assets} from './assets.mjs';
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const HEARTBEAT_WRITE_MS=8000;
-const OFFLINE_MS=15000;
+export const OFFLINE_MS=15000;
 const token=()=>crypto.randomUUID();
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Atlas-Time':String(Date.now())}});
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status})};
@@ -34,18 +33,24 @@ const enErrors={
  '진행할 수 없는 상태예요.':'Cannot advance in the current state.',
  '서버 연결을 확인해 주세요.':'Please check the server connection.'
 };
-const isOffline=(player,at)=>(at-(player.lastSeen??0))>=OFFLINE_MS;
-function view(room,key,at=Date.now()){
+const isOffline=(player,at,connected)=>(at-(player.lastSeen??0))>=OFFLINE_MS&&!connected?.(player.key);
+export function member(room,key){
  const me=room.players.find(p=>p.key===key);
- const host=room.host===key;
- if(!host&&!me)fail('이 방에 먼저 입장해 주세요.',403);
+ if(room.host!==key&&!me)fail('이 방에 먼저 입장해 주세요.',403);
+ return me;
+}
+export function roster(room,at,connected){
+ return room.players.map(p=>({id:p.id,name:p.name,score:sum(p.pop),ready:p.draft!==null,online:!isOffline(p,at,connected)})).sort((a,b)=>b.score-a.score);
+}
+export function view(room,key,at,connected,revision,players=roster(room,at,connected)){
+ const me=member(room,key);
  const revealed=room.revealTurn??-1;
  const seen=room.hostSeenTurn;
- return {code:room.code,turn:room.turn,host,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,needsConfirm:(seen??-1)<revealed,
-  waitingForConfirm:waitingForConfirm(room),confirmed:(seen??-1)>=revealed?room.players.length:0,
+ return {code:room.code,turn:room.turn,host:room.host===key,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,needsConfirm:(seen??-1)<revealed,
+  waitingForConfirm:waitingForConfirm(room),confirmed:(seen??-1)>=revealed?room.players.length:0,revision,
   me:me&&{id:me.id,pop:me.pop,draft:me.draft,history:me.history,lastPlacement:me.lastPlacement,
    placementNote:me.placementNote,lastPlacementNote:me.lastPlacementNote},
-  players:room.players.map(p=>({id:p.id,name:p.name,score:sum(p.pop),ready:p.draft!==null,online:!isOffline(p,at)})).sort((a,b)=>b.score-a.score)};
+  players};
 }
 function newPlayer(n,name,at){return {id:n,key:token(),name,pop:empty(),draft:null,history:[],lastSeen:at}}
 function bad(){fail('방 코드나 접속 상태를 확인해 주세요.',404)}
@@ -88,7 +93,7 @@ function finishTurn(room,reason,at){
  room.turn++;
  room.deadline=null;
 }
-async function currentRoom(store,code,now,authorize){
+export async function currentRoom(store,code,now,authorize=()=>{}){
  for(let attempt=0;attempt<16;attempt++){
   const row=await store.read(code);
   if(!row)bad();
@@ -106,12 +111,12 @@ async function currentRoom(store,code,now,authorize){
    finishTurn(room,'timeout',room.deadline);
    changed=true;
   }
-  if(!changed)return {room,rev:row.rev};
-  if(await store.save(room,row.rev))return {room,rev:row.rev+1};
+  if(!changed)return {room,rev:row.rev,expires:row.expires};
+  if(await store.save(room,row.rev,{expires:row.expires}))return {room,rev:row.rev+1,expires:row.expires};
  }
  fail('요청이 몰렸어요. 한 번 더 눌러 주세요.',503);
 }
-export function handler(store,now=Date.now){
+export function handler(store,now=Date.now,assets={}){
  return async request=>{
   const url=new URL(request.url);
   const key=request.headers.get('Authorization')?.replace(/^Bearer /,'');
@@ -129,7 +134,7 @@ export function handler(store,now=Date.now){
     for(let attempt=0;attempt<5;attempt++){
      const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>alphabet[n%32]).join('');
      const room={code,host:token(),turn:-1,turnSeconds,deadline:null,lastAdvance:null,players:[]};
-     if(await store.create(room))return json({key:room.host,state:view(room,room.host,now())},201);
+     if(await store.create(room))return json({key:room.host,state:view(room,room.host,now(),store.connected,0)},201);
     }
     fail('방을 만들 수 없어요. 잠시 뒤 다시 시도해 주세요.',503);
    }
@@ -140,26 +145,28 @@ export function handler(store,now=Date.now){
     const {room}=await currentRoom(store,code,now,()=>{});
     const at=now();
     const disconnected=room.players
-     .filter(p=>isOffline(p,at))
+     .filter(p=>isOffline(p,at,store.connected))
      .map(p=>({id:p.id,name:p.name,score:sum(p.pop)}));
     return json({code:room.code,turn:room.turn,started:room.turn>=0,finished:room.turn>=ROUND_COUNT,disconnected});
    }
    if(!action&&request.method==='GET'){
-    const {room,rev}=await currentRoom(store,code,now,room=>view(room,key,now()));
+    const {room,rev,expires}=await currentRoom(store,code,now,room=>member(room,key));
     const at=now();
     const me=room.players.find(p=>p.key===key);
-    if(me&&(at-(me.lastSeen??0))>=HEARTBEAT_WRITE_MS){
+    if(me&&!store.connected?.(key)&&(at-(me.lastSeen??0))>=HEARTBEAT_WRITE_MS){
      me.lastSeen=at;
-     try{await store.save(room,rev);}catch{}
+     try{
+      if(await store.save(room,rev,{expires}))return json(view(room,key,at,store.connected,rev+1));
+     }catch{}
     }
-    return json(view(room,key,at));
+    return json(view(room,key,at,store.connected,rev));
    }
    if(!action||request.method!=='POST')fail('지원하지 않는 요청이에요.',405);
    const body=await request.json().catch(()=>null);
    if(!body)fail('입력 내용을 확인해 주세요.');
    for(let attempt=0;attempt<16;attempt++){
-    const {room,rev}=await currentRoom(store,code,now,room=>{
-     if(action!=='join'&&action!=='rejoin')view(room,key,now());
+    const {room,rev,expires}=await currentRoom(store,code,now,room=>{
+     if(action!=='join'&&action!=='rejoin')member(room,key);
     });
     const at=now();
     let session=key;
@@ -176,7 +183,7 @@ export function handler(store,now=Date.now){
      const playerId=Number(body.playerId);
      const player=room.players.find(p=>p.id===playerId);
      if(!player)fail('해당 탐험대를 찾을 수 없어요.',404);
-     if(!isOffline(player,at))fail('이미 접속 중인 탐험대예요. 잠시 뒤 다시 확인해 주세요.',409);
+     if(!isOffline(player,at,store.connected))fail('이미 접속 중인 탐험대예요. 잠시 뒤 다시 확인해 주세요.',409);
      player.key=token();
      player.lastSeen=at;
      session=player.key;
@@ -184,43 +191,44 @@ export function handler(store,now=Date.now){
      const player=room.players.find(p=>p.key===key);
      if(player){
       player.lastSeen=0;
-      if(await store.save(room,rev))return json({ok:true});
+      if(await store.save(room,rev,{action,key,expires}))return json({ok:true});
       continue;
      }
      return json({ok:true});
     }else{
-     const current=view(room,key,at);
+     const host=room.host===key;
+     const needsConfirm=(room.hostSeenTurn??-1)<(room.revealTurn??-1);
      const mePlayer=room.players.find(p=>p.key===key);
      if(mePlayer)mePlayer.lastSeen=at;
      if(room.turn!==body.turn)fail('이미 턴이 바뀌었어요. 화면을 확인해 주세요.',409);
      if(active(room)&&room.deadline!==null&&room.deadline<=at)continue;
      if(action==='confirm'){
-      if(!current.host)fail('교사만 사건을 확인하고 계속할 수 있어요.',403);
+      if(!host)fail('교사만 사건을 확인하고 계속할 수 있어요.',403);
       if(!Number.isInteger(body.eventTurn)||body.eventTurn!==room.revealTurn)fail('새로운 사건이 열렸어요.',409);
-      if(current.needsConfirm){
+      if(needsConfirm){
        room.hostSeenTurn=body.eventTurn;
        for(const player of room.players)player.seenTurn=body.eventTurn;
        if(waitingForConfirm(room))startTimer(room,at);
       }
      }else if(action==='open'){
-      if(!current.host)fail('교사만 다음 턴을 열 수 있어요.',403);
-      if(current.needsConfirm||!waitingForConfirm(room))fail('사건을 확인한 뒤 다음 턴을 열 수 있어요.',409);
+      if(!host)fail('교사만 다음 턴을 열 수 있어요.',403);
+      if(needsConfirm||!waitingForConfirm(room))fail('사건을 확인한 뒤 다음 턴을 열 수 있어요.',409);
       startTimer(room,at);
      }else if(action==='submit'){
-      if(!current.me)fail('학생만 배치할 수 있어요.',403);
-      if(current.needsConfirm||waitingForConfirm(room))fail('사건 확인이 끝난 뒤에 배치할 수 있어요.',409);
+      if(!mePlayer)fail('학생만 배치할 수 있어요.',403);
+      if(needsConfirm||waitingForConfirm(room))fail('사건 확인이 끝난 뒤에 배치할 수 있어요.',409);
       if(!active(room)||!allocationOkay(body.allocation,room.turn))fail('이주민을 모두 배치해 주세요.');
       mePlayer.draft=body.allocation;
       mePlayer.placementNote=null;
       if(room.players.every(p=>p.draft!==null))finishTurn(room,'all',at);
      }else{
-      if(!current.host)fail('교사만 턴을 진행할 수 있어요.',403);
-      if(current.needsConfirm||waitingForConfirm(room))fail('사건을 확인한 뒤 진행할 수 있어요.',409);
+      if(!host)fail('교사만 턴을 진행할 수 있어요.',403);
+      if(needsConfirm||waitingForConfirm(room))fail('사건을 확인한 뒤 진행할 수 있어요.',409);
       if(!room.players.length||room.turn>=ROUND_COUNT)fail('진행할 수 없는 상태예요.');
       finishTurn(room,'teacher',at);
      }
     }
-    if(await store.save(room,rev))return json({key:session,state:view(room,session,at)});
+    if(await store.save(room,rev,{action,key,expires}))return json({key:session,state:view(room,session,at,store.connected,rev+1)});
    }
    fail('요청이 몰렸어요. 한 번 더 눌러 주세요.',503);
   }catch(error){
@@ -230,11 +238,10 @@ export function handler(store,now=Date.now){
   }
  };
 }
-export default {fetch(request,env){
- const db=env.DB;
- return handler({
-  read:code=>db.prepare('SELECT body,rev FROM rooms WHERE code=? AND expires>?').bind(code,Date.now()).first(),
+export function d1Store(db){
+ return {
+  read:code=>db.prepare('SELECT body,rev,expires FROM rooms WHERE code=? AND expires>?').bind(code,Date.now()).first(),
   create:async room=>(await db.prepare('INSERT INTO rooms(code,body,rev,expires) VALUES(?,?,0,?) ON CONFLICT DO NOTHING').bind(room.code,JSON.stringify(room),Date.now()+86400000).run()).meta.changes===1,
-  save:async(room,rev)=>(await db.prepare('UPDATE rooms SET body=?,rev=rev+1 WHERE code=? AND rev=?').bind(JSON.stringify(room),room.code,rev).run()).meta.changes===1
- })(request);
-}};
+  save:async(room,rev,body=JSON.stringify(room))=>(await db.prepare('UPDATE rooms SET body=?,rev=rev+1 WHERE code=? AND rev=?').bind(body,room.code,rev).run()).meta.changes===1
+ };
+}

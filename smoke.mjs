@@ -1,6 +1,7 @@
 
 import assert from 'node:assert/strict';
-import {handler} from './dist/server/index.js';
+import {handler} from './dist/server/game.mjs';
+import {assets} from './dist/server/assets.mjs';
 import {empty,grant,ROUND_COUNT,details,settlementStyle,years,turnEvents,HARBOR_TURN,SEA_LEVEL_TURN,cells,isLowCoast,resolve,sum,eventPopulationChanges} from './rules.mjs';
 
 let clock=1_800_000_000_000;
@@ -9,7 +10,7 @@ const run=handler({
  read:code=>rows.get(code),
  create:room=>{rows.set(room.code,{rev:0,body:JSON.stringify(room)});return true},
  save:(room,rev)=>{if(rows.get(room.code).rev!==rev)return false;rows.set(room.code,{rev:rev+1,body:JSON.stringify(room)});return true}
-},()=>clock);
+},()=>clock,assets);
 
 async function call(path,body,key,status=200){
  const r=await run(new Request('http://game.test/api/'+path,{method:body?'POST':'GET',headers:{...key?{Authorization:'Bearer '+key}:{}},body:body?JSON.stringify(body):undefined}));
