@@ -20,7 +20,8 @@ try{
  const host=await (await call('/api/create',{turnSeconds:60})).json();
  const path='/api/'+host.state.code;
  const student=await (await call(path+'/join',{name:'별빛 탐험대'})).json();
- const started=await (await call(path+'/advance',{turn:-1},host.key)).json();
+ await call(path+'/advance',{turn:-1},host.key);
+ const started=await (await call(path+'/open',{turn:0},host.key)).json();
  assert(started.state.deadline>Date.now());
  const a=Array(63).fill(0);a[22]=100;
  const placementNote={tile:22,factor:'water',prediction:'grow',explanation:'물 가까이에서 농사를 지을 수 있어요.'};

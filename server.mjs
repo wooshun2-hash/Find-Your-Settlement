@@ -1,5 +1,5 @@
 
-import {ROUND_COUNT,DEFAULT_TURN_SECONDS,TURN_SECONDS,sum,empty,resolve,allocationOkay,alignPopulation} from './rules.mjs';
+import {ROUND_COUNT,DEFAULT_TURN_SECONDS,TURN_SECONDS,GAME_MODES,sum,empty,resolve,allocationOkay,alignPopulation} from './rules.mjs';
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const HEARTBEAT_WRITE_MS=8000;
 export const OFFLINE_MS=15000;
@@ -42,11 +42,21 @@ export function member(room,key){
 export function roster(room,at,connected){
  return room.players.map(p=>({id:p.id,name:p.name,score:sum(p.pop),ready:p.draft!==null,online:!isOffline(p,at,connected)})).sort((a,b)=>b.score-a.score);
 }
+// Teacher view: the class's average settlers on each tile.
+export function classAverage(room){
+ if(!room.players.length)return empty();
+ const total=empty();
+ for(const player of room.players)player.pop.forEach((n,i)=>{total[i]+=n});
+ return total.map(n=>Math.round(n/room.players.length));
+}
 export function view(room,key,at,connected,revision,players=roster(room,at,connected)){
  const me=member(room,key);
  const revealed=room.revealTurn??-1;
  const seen=room.hostSeenTurn;
- return {code:room.code,turn:room.turn,host:room.host===key,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,needsConfirm:(seen??-1)<revealed,
+ const host=room.host===key;
+ return {code:room.code,turn:room.turn,host,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,needsConfirm:(seen??-1)<revealed,
+  mode:room.mode??'basic',seed:room.seed??0,briefing:briefing(room),
+  ...(host?{classPop:classAverage(room)}:{}),
   waitingForConfirm:waitingForConfirm(room),confirmed:(seen??-1)>=revealed?room.players.length:0,revision,
   me:me&&{id:me.id,pop:me.pop,draft:me.draft,history:me.history,lastPlacement:me.lastPlacement,
    placementNote:me.placementNote,lastPlacementNote:me.lastPlacementNote},
@@ -71,19 +81,21 @@ function readRoom(row){
  return room;
 }
 function active(room){return room.turn>=0&&room.turn<ROUND_COUNT}
-function waitingForConfirm(room){return active(room)&&room.revealTurn!==undefined&&room.deadline===null}
+// Turn 1 waits for the teacher's briefing; later turns wait for event confirmation.
+function briefing(room){return room.turn===0&&room.revealTurn===undefined&&room.deadline===null}
+function waitingForConfirm(room){return active(room)&&room.deadline===null&&(room.revealTurn!==undefined||room.turn===0)}
 function startTimer(room,at){room.deadline=at+room.turnSeconds*1000}
 function finishTurn(room,reason,at){
  if(room.turn<0){
   room.turn=0;
-  startTimer(room,at);
+  room.deadline=null;
   return;
  }
  const submitted=room.players.filter(p=>p.draft!==null).length;
  for(const player of room.players){
   player.lastPlacement=player.draft??empty();
   player.lastPlacementNote=player.draft?player.placementNote??null:null;
-  player.pop=resolve(player.pop,player.lastPlacement,room.turn);
+  player.pop=resolve(player.pop,player.lastPlacement,room.turn,Infinity,room.seed??0);
   player.history.push(player.pop);
   player.draft=null;
   player.placementNote=null;
@@ -132,9 +144,12 @@ export function handler(store,now=Date.now,assets={}){
     const body=await request.json().catch(()=>null);
     const turnSeconds=body?.turnSeconds??DEFAULT_TURN_SECONDS;
     if(!TURN_SECONDS.includes(turnSeconds))fail('턴 시간은 1분, 2분, 3분 중에 골라 주세요.');
+    const mode=body?.mode??'basic';
+    if(!GAME_MODES.includes(mode))fail('입력 내용을 확인해 주세요.');
+    const seed=mode==='advanced'?1+crypto.getRandomValues(new Uint32Array(1))[0]%2147483646:0;
     for(let attempt=0;attempt<5;attempt++){
      const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>alphabet[n%32]).join('');
-     const room={code,host:token(),turn:-1,turnSeconds,deadline:null,lastAdvance:null,players:[]};
+     const room={code,host:token(),turn:-1,turnSeconds,mode,seed,deadline:null,lastAdvance:null,players:[]};
      if(await store.create(room))return json({key:room.host,state:view(room,room.host,now(),store.connected,revision(0))},201);
     }
     fail('방을 만들 수 없어요. 잠시 뒤 다시 시도해 주세요.',503);
