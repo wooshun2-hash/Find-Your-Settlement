@@ -91,6 +91,7 @@ try{
  await Promise.all(clients.map((client,index)=>client.wait(state=>state.code===code&&state.me?.id===index+1)));
 
  await call(code+'/advance',{turn:-1},host.key);
+ await call(code+'/open',{turn:0},host.key);
  await Promise.all(clients.map(client=>client.wait(state=>state.turn===0&&state.deadline>Date.now())));
  const allocation=Array(cells.length).fill(0);
  allocation[22]=grant(0);

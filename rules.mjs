@@ -275,3 +275,31 @@ export function allocationOkay(a,t){
  return Array.isArray(a)&&a.length===cells.length&&a.every((n,i)=>Number.isInteger(n)&&n>=0&&n<=grant(t)&&(cells[i].kind!=='O'||n===0))&&sum(a)===grant(t);
 }
 
+// How the events of one resolved turn changed a single tile, event by event (for the inspector and map badges).
+const GAUGES=['water','transit','jobs'];
+function diff(after,before){
+ const change={};
+ for(const key of GAUGES)if(after[key]!==before[key])change[key]=after[key]-before[key];
+ if(after.capacity!==before.capacity)change.capacity=after.capacity-before.capacity;
+ if(Math.abs(after.rate-before.rate)>=.005)change.rate=after.rate-before.rate;
+ return change;
+}
+export function tileEventEffects(i,turn){
+ if(cells[i].kind==='O'||turn<0)return null;
+ const events=turnEvents(turn);
+ const effects=[];
+ let before=details(i,turn,0);
+ events.forEach((event,index)=>{
+  const after=details(i,turn,index+1);
+  const change=diff(after,before);
+  if(Object.keys(change).length)effects.push({index,title:event.title,icon:event.icon,...(event.en?{en:event.en}:{}),change});
+  before=after;
+ });
+ const previous=turn>0?details(i,turn-1,Infinity):null;
+ const start=details(i,turn,0);
+ const recovery=previous?diff(start,previous):{};
+ delete recovery.rate;
+ const final=details(i,turn,Infinity);
+ const total=previous?diff(final,previous):{};
+ return {effects,recovery:Object.keys(recovery).length?recovery:null,total};
+}

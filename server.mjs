@@ -42,11 +42,21 @@ export function member(room,key){
 export function roster(room,at,connected){
  return room.players.map(p=>({id:p.id,name:p.name,score:sum(p.pop),ready:p.draft!==null,online:!isOffline(p,at,connected)})).sort((a,b)=>b.score-a.score);
 }
+// Teacher view: the class's average settlers on each tile.
+export function classAverage(room){
+ if(!room.players.length)return empty();
+ const total=empty();
+ for(const player of room.players)player.pop.forEach((n,i)=>{total[i]+=n});
+ return total.map(n=>Math.round(n/room.players.length));
+}
 export function view(room,key,at,connected,revision,players=roster(room,at,connected)){
  const me=member(room,key);
  const revealed=room.revealTurn??-1;
  const seen=room.hostSeenTurn;
- return {code:room.code,turn:room.turn,host:room.host===key,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,needsConfirm:(seen??-1)<revealed,
+ const host=room.host===key;
+ return {code:room.code,turn:room.turn,host,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,needsConfirm:(seen??-1)<revealed,
+  briefing:briefing(room),
+  ...(host?{classPop:classAverage(room)}:{}),
   waitingForConfirm:waitingForConfirm(room),confirmed:(seen??-1)>=revealed?room.players.length:0,revision,
   me:me&&{id:me.id,pop:me.pop,draft:me.draft,history:me.history,lastPlacement:me.lastPlacement,
    placementNote:me.placementNote,lastPlacementNote:me.lastPlacementNote},
@@ -71,12 +81,14 @@ function readRoom(row){
  return room;
 }
 function active(room){return room.turn>=0&&room.turn<ROUND_COUNT}
-function waitingForConfirm(room){return active(room)&&room.revealTurn!==undefined&&room.deadline===null}
+// Turn 1 waits for the teacher's briefing; later turns wait for event confirmation.
+function briefing(room){return room.turn===0&&room.revealTurn===undefined&&room.deadline===null}
+function waitingForConfirm(room){return active(room)&&room.deadline===null&&(room.revealTurn!==undefined||room.turn===0)}
 function startTimer(room,at){room.deadline=at+room.turnSeconds*1000}
 function finishTurn(room,reason,at){
  if(room.turn<0){
   room.turn=0;
-  startTimer(room,at);
+  room.deadline=null;
   return;
  }
  const submitted=room.players.filter(p=>p.draft!==null).length;
