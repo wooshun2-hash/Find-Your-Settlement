@@ -1,5 +1,5 @@
 
-import {ROUND_COUNT,DEFAULT_TURN_SECONDS,TURN_SECONDS,GAME_MODES,sum,empty,resolve,allocationOkay,alignPopulation} from './rules.mjs';
+import {ROUND_COUNT,DEFAULT_TURN_SECONDS,TURN_SECONDS,sum,empty,resolve,allocationOkay,alignPopulation} from './rules.mjs';
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const HEARTBEAT_WRITE_MS=8000;
 export const OFFLINE_MS=15000;
@@ -55,7 +55,7 @@ export function view(room,key,at,connected,revision,players=roster(room,at,conne
  const seen=room.hostSeenTurn;
  const host=room.host===key;
  return {code:room.code,turn:room.turn,host,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,needsConfirm:(seen??-1)<revealed,
-  mode:room.mode??'basic',seed:room.seed??0,briefing:briefing(room),
+  briefing:briefing(room),
   ...(host?{classPop:classAverage(room)}:{}),
   waitingForConfirm:waitingForConfirm(room),confirmed:(seen??-1)>=revealed?room.players.length:0,revision,
   me:me&&{id:me.id,pop:me.pop,draft:me.draft,history:me.history,lastPlacement:me.lastPlacement,
@@ -95,7 +95,7 @@ function finishTurn(room,reason,at){
  for(const player of room.players){
   player.lastPlacement=player.draft??empty();
   player.lastPlacementNote=player.draft?player.placementNote??null:null;
-  player.pop=resolve(player.pop,player.lastPlacement,room.turn,Infinity,room.seed??0);
+  player.pop=resolve(player.pop,player.lastPlacement,room.turn);
   player.history.push(player.pop);
   player.draft=null;
   player.placementNote=null;
@@ -144,12 +144,9 @@ export function handler(store,now=Date.now,assets={}){
     const body=await request.json().catch(()=>null);
     const turnSeconds=body?.turnSeconds??DEFAULT_TURN_SECONDS;
     if(!TURN_SECONDS.includes(turnSeconds))fail('턴 시간은 1분, 2분, 3분 중에 골라 주세요.');
-    const mode=body?.mode??'basic';
-    if(!GAME_MODES.includes(mode))fail('입력 내용을 확인해 주세요.');
-    const seed=mode==='advanced'?1+crypto.getRandomValues(new Uint32Array(1))[0]%2147483646:0;
     for(let attempt=0;attempt<5;attempt++){
      const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>alphabet[n%32]).join('');
-     const room={code,host:token(),turn:-1,turnSeconds,mode,seed,deadline:null,lastAdvance:null,players:[]};
+     const room={code,host:token(),turn:-1,turnSeconds,deadline:null,lastAdvance:null,players:[]};
      if(await store.create(room))return json({key:room.host,state:view(room,room.host,now(),store.connected,revision(0))},201);
     }
     fail('방을 만들 수 없어요. 잠시 뒤 다시 시도해 주세요.',503);

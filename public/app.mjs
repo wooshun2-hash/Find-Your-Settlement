@@ -6,12 +6,11 @@ import {isEn,langPrefix,enChapters,enPhases,enTerrain,enLandmarks,trTerrainName,
 
 const L=(ko,en)=>isEn?en:ko;
 const terrainName=cell=>trTerrainName(cell,koTerrainName);
-const seedNow=()=>state?.seed??0;
-const details=(i,turn,eventCount)=>trDetails(koDetails(i,turn,eventCount,seedNow()));
+const details=(i,turn,eventCount)=>trDetails(koDetails(i,turn,eventCount));
 const settlementStyle=(i,turn,count)=>trSettlement(koSettlementStyle(i,turn,count));
 const roadDevelopment=turn=>trRoad(koRoadDevelopment(turn));
-const localizedEvents=turn=>trTurnEvents(turn,turnEvents(turn,seedNow()));
-const eventCount=turn=>turnEvents(turn,seedNow()).length;
+const localizedEvents=turn=>trTurnEvents(turn,turnEvents(turn));
+const eventCount=turn=>turnEvents(turn).length;
 const phaseTitle=turn=>isEn?enPhases[turn][0]:phases[turn][0];
 
 const app=document.querySelector('#app');
@@ -131,7 +130,7 @@ function waiting(){
      <h1>${host?L('교실 방이 열렸어요','Classroom Room Open'):L('탐험 준비 완료!','Ready for Expedition!')}</h1>
      <p>${host?L('학생들에게 방 코드나 입장 링크를 알려 주고, 모든 탐험대가 모이면 개척을 시작하세요.','Share the room code or invite link with students, then start once all teams have joined.'):L('선생님이 탐험을 시작하면 아르카 대륙으로 떠나요.','Wait for your teacher to launch the expedition to Arka.')}</p>
      <div class="invite-code">
-       <div class="invite-code-meta"><span>${L('방 코드','Room Code')}</span><span class="invite-code-tags">${modeBadge()}<small>${L(`한 턴 ${state.turnSeconds/60}분`,`${state.turnSeconds/60} min / turn`)}</small></span></div>
+       <div class="invite-code-meta"><span>${L('방 코드','Room Code')}</span><small>${L(`한 턴 ${state.turnSeconds/60}분`,`${state.turnSeconds/60} min / turn`)}</small></div>
        <strong>${state.code}</strong>
        ${host?btn(L('코드 복사','Copy Code'),'copy-code','button glass invite-copy-code'):''}
      </div>
@@ -140,15 +139,6 @@ function waiting(){
    </section>
    <section class="card waiting-list"><h2><span>${L('입장한 탐험대','Joined Teams')}</span><span class="count">${L(`${state.players.length}팀`,`${state.players.length}`)}</span></h2>${rank()}</section>
  </div>`;
-}
-function modeBadge(){
- return state?.mode==='advanced'?`<small class="mode-badge" title="${L('지역마다 예측하기 어려운 사건이 추가돼요.','Extra unpredictable regional events.')}">${L('심화형','Advanced')}</small>`:'';
-}
-function modeOptions(){
- return `<fieldset class="time-options mode-options"><legend>${L('게임 유형','Game Type')}</legend>
-  <label><input type="radio" name="mode" value="basic" checked><span><b>${L('기본형','Standard')}</b><small>${L('정해진 역사 흐름','Fixed historical events')}</small></span></label>
-  <label><input type="radio" name="mode" value="advanced"><span><b>${L('심화형','Advanced')}</b><small>${L('매 게임 다른 지역 사건','New regional events each game')}</small></span></label>
- </fieldset>`;
 }
 function mapControls(interactive){
  return `<div class="map-controls"><div class="segment" aria-label="${L('지도 표시','Map View')}">
@@ -184,14 +174,14 @@ function legend(turn){
 }
 const effectCache=new Map();
 function effectsAt(i,turn){
- const key=seedNow()+':'+turn;
+ const key=turn;
  if(!effectCache.has(key)){
   if(effectCache.size>8)effectCache.clear();
-  effectCache.set(key,cells.map((_,index)=>tileEventEffects(index,turn,seedNow())));
+  effectCache.set(key,cells.map((_,index)=>tileEventEffects(index,turn)));
  }
  return effectCache.get(key)[i];
 }
-const effectTitle=(effect,turn)=>effect.en&&isEn?effect.en[0]:isEn?localizedEvents(turn)[effect.index]?.title??effect.title:effect.title;
+const effectTitle=(effect,turn)=>isEn?localizedEvents(turn)[effect.index]?.title??effect.title:effect.title;
 // Disasters from the last resolved turn, marked on the map so students can see where they struck.
 function hazardAt(i,turn){
  const result=turn>=0?effectsAt(i,turn):null;
@@ -367,7 +357,7 @@ function eventChanges(t){
  const me=state.me;
  if(!me?.lastPlacement||!me.history[t])return null;
  const previous=me.history[t-1]??empty();
- const {baseline,result,changes}=eventPopulationChanges(previous,me.lastPlacement,t,seedNow());
+ const {baseline,result,changes}=eventPopulationChanges(previous,me.lastPlacement,t);
  if(!result.every((n,i)=>n===me.history[t][i]))return null;
  const placements=me.lastPlacement.flatMap((n,i)=>n>0?[i]:[]);
  const individual=changes.map(({total,byTile})=>({
@@ -386,8 +376,8 @@ function eventCard(t){
  return `<div class="round-scroll" tabindex="0" role="region" aria-label="${L('사건과 인구 변화','Events and Population Change')}"><header class="round-head">
   <div class="round-category"><b>${eraRoman(t)} · ${chapterAt(t)}</b><span>${L(`${t+1}턴 결과 · ${yearLabel(t)}`,`Turn ${t+1} Results · ${yearLabel(t)}`)}</span></div>
   <h2 id="round-result-title">${phaseTitle(t)}</h2></header>
-  <ol class="round-events ${changes?'with-changes':''}" aria-label="${L('이번 턴의 사건','Events This Turn')}">${events.map(({title,icon,description,variable},i)=>`<li class="${variable?'variable-event':''}">
-   <span class="round-event-icon" aria-hidden="true">${icon}</span><div><h3>${title}${variable?`<small class="variable-tag">${L('심화 사건','Advanced')}</small>`:''}</h3><p>${description}</p></div>
+  <ol class="round-events ${changes?'with-changes':''}" aria-label="${L('이번 턴의 사건','Events This Turn')}">${events.map(({title,icon,description},i)=>`<li>
+   <span class="round-event-icon" aria-hidden="true">${icon}</span><div><h3>${title}</h3><p>${description}</p></div>
    ${changes?eventChangeBadge(changes.individual[i]):''}
   </li>`).join('')}</ol>
   ${changes?`<p class="round-change-note">${L(`나라 전체의 기본 변화 ${signedPopulation(changes.basic)}에 사건을 위에서부터 하나씩 반영했어요.`,`Base national change (${signedPopulation(changes.basic)}) followed by each event above in order.`)}</p>`:''}
@@ -457,7 +447,7 @@ function briefingCard(host){
  if(!state.briefing)return '';
  if(!host)return `<div class="briefing-banner" role="status"><strong>${L('선생님 설명을 들어 주세요','Listen to your teacher')}</strong><span>${L('지금은 지도를 눌러 땅을 살펴볼 수 있어요. 선생님이 시작하면 배치할 수 있어요.','Explore the map now. You can place settlers once your teacher starts.')}</span></div>`;
  return `<section class="briefing-card" aria-labelledby="briefing-title">
-  <div class="turn-kicker">${L(`1턴 시작 전 · ${state.players.length}개 탐험대 입장`,`Before Turn 1 · ${state.players.length} teams joined`)}${modeBadge()}</div>
+  <div class="turn-kicker">${L(`1턴 시작 전 · ${state.players.length}개 탐험대 입장`,`Before Turn 1 · ${state.players.length} teams joined`)}</div>
   <h2 id="briefing-title">${L('탐험을 시작하기 전에 설명해 주세요','Brief the class before starting')}</h2>
   <ol class="briefing-steps">
    <li><b>${L('땅 살펴보기','Read the land')}</b><span>${L('지도를 누르면 물·교통·일자리 게이지가 나와요. 칸이 많을수록 살기 좋아요.','Tap a tile to see water, transit, and jobs. More filled bars = better.')}</span></li>
@@ -492,7 +482,7 @@ function gameplay(){
    <div class="map-title">
     <span class="hud-emblem" aria-hidden="true">✧</span>
     <div class="map-title-copy">
-     <div class="map-title-row"><h1>${L('아르카 대륙','Continent of Arka')}</h1><span class="era-badge"><b aria-hidden="true">${eraRoman(t)}</b> ${chapterAt(t)}</span>${modeBadge()}</div>
+     <div class="map-title-row"><h1>${L('아르카 대륙','Continent of Arka')}</h1><span class="era-badge"><b aria-hidden="true">${eraRoman(t)}</b> ${chapterAt(t)}</span></div>
      <div class="turn-kicker"><span>${L(`${t+1}/${ROUND_COUNT}턴`,`Turn ${t+1}/${ROUND_COUNT}`)}</span><span class="map-year" title="${L('역사 시대 연대','Historical Era Year')}">${yearLabel(t)}</span></div>
     </div>
    </div>
@@ -678,7 +668,7 @@ async function saveResultImage(){
   ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
   const country=state.players.find(player=>player.id===m.id)?.name??L('우리 나라','My Nation');
   ctx.fillStyle='#d7bd82';ctx.font=`700 22px ${font}`;
-  ctx.fillText(L('정착지를 찾아라 · 아르카 대륙 탐험 기록','Find a Settlement · Arka Expedition Notes')+(state.mode==='advanced'?L(' · 심화형',' · Advanced'):''),60,70);
+  ctx.fillText(L('정착지를 찾아라 · 아르카 대륙 탐험 기록','Find a Settlement · Arka Expedition Notes'),60,70);
   ctx.fillStyle='#fff3d0';ctx.font=`800 46px ${font}`;
   ctx.fillText(L(`${country}의 탐험 기록`,`${country}’s Expedition`),60,128);
   ctx.fillStyle='#9fbdb5';ctx.font=`500 20px ${font}`;ctx.textAlign='right';
@@ -824,7 +814,6 @@ function askPlayer(practice=false,prefillCode=roomParam){
   ${practice?'':`<section id="rejoin-panel" class="rejoin-panel" hidden></section>`}
   <div id="new-player-fields">
    <label class="field">${L('우리 나라 이름은','Nation Name')}<input name="name" maxlength="14" required autocomplete="off" placeholder="${L('예: 푸른강 왕국','e.g. Blue River')}"></label>
-   ${practice?modeOptions():''}
    <section class="player-rules"><h3>${L('게임 방법','How to Play')}</h3>${playerRules()}</section>
    <button class="button primary full" type="submit">${practice?L('개척 시작','Start Practice'):L('교실 방 입장','Join Classroom')}</button>
   </div>
@@ -850,7 +839,6 @@ function askCreate(){
  <fieldset class="time-options"><legend>${L('한 턴 제한 시간','Time Limit per Turn')}</legend>
  ${TURN_SECONDS.map(seconds=>`<label><input type="radio" name="turnSeconds" value="${seconds}" ${seconds===DEFAULT_TURN_SECONDS?'checked':''}><span>${L(`${seconds/60}분`,`${seconds/60} min`)}</span></label>`).join('')}
  </fieldset>
- ${modeOptions()}
  <p class="room-explain">${L('전원 제출 또는 시간 종료 시 자동 진행돼요. 교사는 먼저 넘길 수 있어요.','Turns advance automatically when everyone submits or time runs out. Teachers can also advance early.')}</p>
  <p class="form-error" id="join-error" role="alert"></p><button class="button primary full" type="submit">${L('방 만들기','Create Room')}</button></form>`);
 }
@@ -923,16 +911,15 @@ function enter(data){
  apply(data.state);
  connectLive();
 }
-function startSolo(name,mode='basic'){
+function startSolo(name){
  solo=true;session=null;selected=22;mapMode='terrain';mapPanel=wideMap.matches?'inspect':null;showGrid=false;review=ROUND_COUNT-1;reflection='';
- const seed=mode==='advanced'?1+crypto.getRandomValues(new Uint32Array(1))[0]%2147483646:0;
- apply({code:L('연습','SOLO'),turn:0,host:false,mode,seed,me:{id:1,pop:empty(),history:[]},players:[{id:1,name,score:0,ready:false}]});
+ apply({code:L('연습','SOLO'),turn:0,host:false,me:{id:1,pop:empty(),history:[]},players:[{id:1,name,score:0,ready:false}]});
 }
 async function submitPlacement(decision=null){
  const {turn,me}=state;
  if(solo){
   if(modal.open)modal.close();
-  const pop=resolve(me.pop,allocation,turn,Infinity,seedNow());
+  const pop=resolve(me.pop,allocation,turn);
   apply({...state,turn:turn+1,needsConfirm:true,lastAdvance:{turn,reason:'all'},
    players:[{...state.players[0],score:sum(pop)}],
    me:{...me,pop,lastPlacement:allocation.slice(),lastPlacementNote:decision,history:[...me.history,pop]}});
@@ -998,14 +985,14 @@ modal.addEventListener('submit',async event=>{
  const form=event.target, data=new FormData(form), feedback=form.querySelector('#join-error');
  try{
   if(form.id==='create-room'){
-   enter(await api('create',{turnSeconds:Number(data.get('turnSeconds')),mode:data.get('mode')==='advanced'?'advanced':'basic'},null));
+   enter(await api('create',{turnSeconds:Number(data.get('turnSeconds'))},null));
    return;
   }
   const name=String(data.get('name')).trim();
   if(!name||name.length>14||/[<>]/.test(name))throw new Error(L('나라 이름을 1~14자로 입력해 주세요.','Please enter a nation name (1–14 characters).'));
   if(form.id==='start-solo'){
    modal.close();
-   startSolo(name,data.get('mode')==='advanced'?'advanced':'basic');
+   startSolo(name);
    return;
   }
   const code=String(data.get('room')).trim().toUpperCase();

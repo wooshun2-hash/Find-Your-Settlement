@@ -169,7 +169,6 @@ export function trTurnEvents(turn,events){
  const extras=enExtraEvents[turn]||[];
  return events.map((ev,idx)=>{
   if(idx===0)return {...ev,title,description,category};
-  if(ev.en)return {...ev,title:ev.en[0],description:ev.en[1]};
   const ex=extras[idx-1];
   return ex?{...ev,title:ex[0],description:ex[1]}:ev;
  });

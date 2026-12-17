@@ -89,7 +89,7 @@ function cellFeatures({kind,landform,x,y},i){
  const oil=desert||(coast&&y>=4&&x>=6);
  const metal=mountain||(hills&&i%2===0);
  const mainRoute=y===2||x===4;
- return {index:i,x,y,ocean:kind==='O',coast,lowCoast:coast&&(y>=5||x===8&&y===4),plain,hills,mountain,desert,river,irrigated,oil,metal,mainRoute,north:y<2,south:y>=5,east:x>=6,hub:mainRoute&&(plain||river||coast)};
+ return {index:i,coast,lowCoast:coast&&(y>=5||x===8&&y===4),plain,hills,mountain,desert,river,irrigated,oil,metal,mainRoute,north:y<2,south:y>=5,east:x>=6,hub:mainRoute&&(plain||river||coast)};
 }
 const features=cells.map(cellFeatures);
 // Shared geography for the map, tile details and turn calculation. Turn indices are zero-based.
@@ -152,81 +152,17 @@ const extraEvents=[
  [regionalEvent('바닷물이 스민 우물','💧','바닷물이 낮은 해안의 지하수에 스며들어 마실 물과 일자리가 더 줄어요.',f=>f.lowCoast,{water:-2,jobs:-2,capacity:-65}),
   regionalEvent('내륙 이주 단지','🏘️','침수 지역 주민을 위해 물과 교통이 있는 내륙에 주택을 마련해요.',f=>inland(f)&&(f.irrigated||f.hub),{capacity:60,growth:.07})]
 ];
-// Advanced mode: every turn after the first adds one seeded "variable" event in a random region,
-// so each classroom game plays out differently on the same continent.
-export const GAME_MODES=['basic','advanced'];
-const regions=[
- {id:'north',ko:'북부',en:'Northern',where:f=>f.y<=1},
- {id:'west',ko:'서부',en:'Western',where:f=>f.x<=2&&f.y>=2&&f.y<=4},
- {id:'central',ko:'중부',en:'Central',where:f=>f.x>=3&&f.x<=5&&f.y>=2&&f.y<=4},
- {id:'east',ko:'동부',en:'Eastern',where:f=>f.x>=6&&f.y>=2&&f.y<=4},
- {id:'south',ko:'남부',en:'Southern',where:f=>f.y>=5}
-];
-const upland=f=>f.hills||f.mountain;
-const variablePool=[
- {key:'quake',icon:'🏚️',ko:['지진','지역에 지진이 일어나 집과 길이 무너졌어요.'],en:['Earthquake','An earthquake damages homes and roads across the region.'],where:()=>true,changes:{shock:-.3,capacity:-30},min:1},
- {key:'harvest',icon:'🌾',ko:['대풍년','지역 농경지에 비가 알맞게 내려 큰 풍년이 들었어요.'],en:['Bumper Harvest','Perfect rains bring a bumper harvest to the region’s farmland.'],where:farm,changes:{growth:.1},min:1},
- {key:'locust',icon:'🦗',ko:['메뚜기 떼','지역 들판에 메뚜기 떼가 몰려와 농사를 망쳤어요.'],en:['Locust Swarm','Locusts sweep across the region’s fields and ruin the crops.'],where:farm,changes:{shock:-.2},min:2},
- {key:'wildfire',icon:'🔥',ko:['큰 산불','지역의 숲과 구릉에 큰 산불이 나 주민이 대피해요.'],en:['Wildfire','A large wildfire forces people in the region’s forests and hills to flee.'],where:upland,changes:{shock:-.22},min:2},
- {key:'storm',icon:'⛈️',ko:['집중 호우','지역에 폭우가 쏟아져 강가와 낮은 땅이 물에 잠겼어요.'],en:['Torrential Rain','Heavy rain floods riverbanks and low ground in the region.'],where:f=>f.river||f.plain||f.lowCoast,changes:{shock:-.28},min:1},
- {key:'dry',icon:'🏜️',ko:['가뭄','지역에 오랫동안 비가 오지 않아 우물이 말랐어요.'],en:['Drought','A long dry spell leaves the region’s wells empty.'],where:()=>true,changes:{water:-2,shock:-.12},min:1},
- {key:'spring',icon:'⛲',ko:['지하수 발견','지역의 메마른 땅에서 지하수를 찾아 우물을 팠어요.'],en:['Groundwater Found','Wells tap new groundwater beneath the region’s dry land.'],where:f=>f.desert||f.hills||!f.irrigated,changes:{water:2},lasting:true,min:2},
- {key:'gold',icon:'💰',ko:['금광 발견','지역의 산지와 구릉에서 금광이 발견돼 광부들이 몰려와요.'],en:['Gold Strike','Gold is found in the region’s highlands and miners rush in.'],where:upland,changes:{jobs:2,growth:.04},lasting:true,min:3},
- {key:'route',icon:'🐪',ko:['새 교역로','지역을 지나는 새 교역로가 열려 오가는 사람이 늘어요.'],en:['New Trade Route','A new trade route opens through the region.'],where:()=>true,changes:{transit:1},lasting:true,min:3},
- {key:'pirates',icon:'🏴‍☠️',ko:['해적 출몰','지역 바다에 해적이 나타나 항구 마을이 불안해졌어요.'],en:['Pirate Raids','Pirates appear off the region’s coast and harbor towns suffer.'],where:f=>f.coast,changes:{jobs:-1,shock:-.18},min:4,max:14},
- {key:'plague',icon:'🦠',ko:['전염병','사람이 붐비는 지역 마을에 전염병이 돌아요.'],en:['Epidemic','An epidemic spreads through the region’s crowded towns.'],where:f=>f.hub||f.river||f.coast,changes:{shock:-.25},min:3,max:17},
- {key:'factory',icon:'🏭',ko:['공장 단지 유치','지역에 새 공장 단지가 들어서 일자리가 늘어요.'],en:['Industrial Park','A new industrial park brings jobs to the region.'],where:()=>true,changes:{jobs:2},lasting:true,min:10},
- {key:'tourism',icon:'📸',ko:['관광지 개발','지역의 경치 좋은 곳에 관광객이 찾아와 가게와 숙소가 생겨요.'],en:['Tourism Boom','Visitors flock to the region’s scenery, opening shops and inns.'],where:f=>f.coast||upland(f),changes:{jobs:1,growth:.05},lasting:true,min:15},
- {key:'newtown',icon:'🏗️',ko:['신도시 건설','지역에 계획 신도시가 들어서 살 곳이 크게 늘어요.'],en:['Planned New Town','A planned new town adds plenty of housing in the region.'],where:f=>f.irrigated||f.hub||f.plain,changes:{capacity:45,growth:.05},lasting:true,min:16}
-];
-function seededRandom(seed){
- let a=seed>>>0;
- return ()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296};
-}
-const variableCache=new Map();
-export function variableEvents(seed){
- if(!seed)return phases.map(()=>[]);
- if(variableCache.has(seed))return variableCache.get(seed);
- const random=seededRandom(seed);
- let last=null;
- const result=phases.map((_,turn)=>{
-  if(turn===0)return [];
-  const options=[];
-  for(const kind of variablePool){
-   if(kind.key===last||turn<kind.min||turn>(kind.max??ROUND_COUNT))continue;
-   for(const region of regions)if(features.some(f=>!f.ocean&&region.where(f)&&kind.where(f)))options.push([kind,region]);
-  }
-  const [kind,region]=options[Math.floor(random()*options.length)];
-  last=kind.key;
-  return [{title:region.ko+' '+kind.ko[0],icon:kind.icon,description:region.ko+' '+kind.ko[1],
-   en:[region.en+' '+kind.en[0],kind.en[1].replace('the region',region.en.toLowerCase()+' region')],
-   where:f=>!f.ocean&&region.where(f)&&kind.where(f),changes:kind.changes,lasting:Boolean(kind.lasting),variable:true}];
- });
- variableCache.set(seed,result);
- if(variableCache.size>64)variableCache.delete(variableCache.keys().next().value);
- return result;
-}
-const scenarioCache=new Map();
-function scenario(seed=0){
- if(scenarioCache.has(seed))return scenarioCache.get(seed);
- const variable=variableEvents(seed);
- const events=extraEvents.map((list,turn)=>[...list,...variable[turn]]);
- const active=events.map((list,turn)=>{
-  const previous=events.slice(0,turn).flat().filter(event=>event.lasting);
-  return [previous,previous,...list.map((_,i)=>[...previous,...list.slice(0,i+1)])];
- });
- const value={events,active};
- scenarioCache.set(seed,value);
- if(scenarioCache.size>64)scenarioCache.delete(scenarioCache.keys().next().value);
- return value;
-}
-export function turnEvents(turn,seed=0){
+const activeEvents=extraEvents.map((events,turn)=>{
+ const previous=extraEvents.slice(0,turn).flat().filter(event=>event.lasting);
+ return [previous,previous,...events.map((_,i)=>[...previous,...events.slice(0,i+1)])];
+});
+export function turnEvents(turn){
  const [,title,description,category,icon]=phases[turn];
- return [{title,description,category,icon},...scenario(seed).events[turn].map(({title,icon,description,en,variable})=>({title,icon,description,...(en?{en}:{}),...(variable?{variable}:{})}))];
+ return [{title,description,category,icon},...extraEvents[turn].map(({title,icon,description})=>({title,icon,description}))];
 }
 const limit=(n,low=0,high=5)=>Math.max(low,Math.min(high,n));
 const primaryTurn=(turn,eventCount)=>eventCount===0?turn-1:turn;
-export function details(i,turn,eventCount=Infinity,seed=0){
+export function details(i,turn,eventCount=Infinity){
  const cell=cells[i];
  const {kind,landform}=cell;
  if(kind==='O')return null;
@@ -263,7 +199,7 @@ export function details(i,turn,eventCount=Infinity,seed=0){
   if(f.lowCoast){transit-=2;shock-=.70}
   else{transit-=1;shock-=.42}
  }
- const modifiers=scenario(seed).active[Math.min(turn,ROUND_COUNT-1)];
+ const modifiers=activeEvents[Math.min(turn,ROUND_COUNT-1)];
  for(const event of modifiers?.[Math.min(eventCount,modifiers.length-1)]??[]){
   if(!event.where(f))continue;
   water+=event.changes.water??0;
@@ -298,9 +234,9 @@ export function settlementStyle(index,turn,count){
  if(turn>=2)return {sprite:1,tone:'farm',title:count>=100?'농경 중심지':'농경 마을'};
  return {sprite:0,tone:'camp',title:'초기 정착지'};
 }
-export function resolve(pop,allocation,t,eventCount=Infinity,seed=0){
+export function resolve(pop,allocation,t,eventCount=Infinity){
  const base=pop.map((n,i)=>n+allocation[i]);
- const inhabited=base.flatMap((n,i)=>n>0?[[i,details(i,t,eventCount,seed)]]:[]);
+ const inhabited=base.flatMap((n,i)=>n>0?[[i,details(i,t,eventCount)]]:[]);
  const targets=inhabited.filter(([,d])=>d.rate>0).map(([id])=>id);
  const coastalMigration=primaryTurn(t,eventCount)>=SEA_LEVEL_TURN;
  const next=base.slice();
@@ -309,7 +245,7 @@ export function resolve(pop,allocation,t,eventCount=Infinity,seed=0){
   else{
    const leaving=Math.min(base[i],Math.max(1,Math.round(-base[i]*rate)));
    next[i]-=leaving;
-   const destinations=coastalMigration&&features[i].coast?inlandRefuges(i,t,eventCount,seed):targets;
+   const destinations=coastalMigration&&features[i].coast?inlandRefuges(i,t,eventCount):targets;
    destinations.forEach((destination,j)=>{
     next[destination]+=Math.floor(leaving/destinations.length)+(j<leaving%destinations.length?1:0);
    });
@@ -317,18 +253,18 @@ export function resolve(pop,allocation,t,eventCount=Infinity,seed=0){
  }
  return next;
 }
-function inlandRefuges(origin,turn,eventCount,seed){
+function inlandRefuges(origin,turn,eventCount){
  const {x,y}=cells[origin];
  return cells.flatMap((cell,id)=>{
-  if(cell.kind==='O'||features[id].coast||details(id,turn,eventCount,seed).rate<=0)return [];
+  if(cell.kind==='O'||features[id].coast||details(id,turn,eventCount).rate<=0)return [];
   return [[id,Math.abs(cell.x-x)+Math.abs(cell.y-y)]];
  }).sort((a,b)=>a[1]-b[1]).slice(0,2).map(([id])=>id);
 }
-export function eventPopulationChanges(pop,allocation,turn,seed=0){
- const baseline=resolve(pop,allocation,turn,0,seed);
+export function eventPopulationChanges(pop,allocation,turn){
+ const baseline=resolve(pop,allocation,turn,0);
  let result=baseline;
- const changes=turnEvents(turn,seed).map((_,i)=>{
-  const next=resolve(pop,allocation,turn,i+1,seed);
+ const changes=turnEvents(turn).map((_,i)=>{
+  const next=resolve(pop,allocation,turn,i+1);
   const byTile=next.map((count,index)=>count-result[index]);
   result=next;
   return {byTile,total:sum(byTile)};
@@ -339,7 +275,6 @@ export function allocationOkay(a,t){
  return Array.isArray(a)&&a.length===cells.length&&a.every((n,i)=>Number.isInteger(n)&&n>=0&&n<=grant(t)&&(cells[i].kind!=='O'||n===0))&&sum(a)===grant(t);
 }
 
-
 // How the events of one resolved turn changed a single tile, event by event (for the inspector and map badges).
 const GAUGES=['water','transit','jobs'];
 function diff(after,before){
@@ -349,22 +284,22 @@ function diff(after,before){
  if(Math.abs(after.rate-before.rate)>=.005)change.rate=after.rate-before.rate;
  return change;
 }
-export function tileEventEffects(i,turn,seed=0){
+export function tileEventEffects(i,turn){
  if(cells[i].kind==='O'||turn<0)return null;
- const events=turnEvents(turn,seed);
+ const events=turnEvents(turn);
  const effects=[];
- let before=details(i,turn,0,seed);
+ let before=details(i,turn,0);
  events.forEach((event,index)=>{
-  const after=details(i,turn,index+1,seed);
+  const after=details(i,turn,index+1);
   const change=diff(after,before);
   if(Object.keys(change).length)effects.push({index,title:event.title,icon:event.icon,...(event.en?{en:event.en}:{}),change});
   before=after;
  });
- const previous=turn>0?details(i,turn-1,Infinity,seed):null;
- const start=details(i,turn,0,seed);
+ const previous=turn>0?details(i,turn-1,Infinity):null;
+ const start=details(i,turn,0);
  const recovery=previous?diff(start,previous):{};
  delete recovery.rate;
- const final=details(i,turn,Infinity,seed);
+ const final=details(i,turn,Infinity);
  const total=previous?diff(final,previous):{};
  return {effects,recovery:Object.keys(recovery).length?recovery:null,total};
 }
