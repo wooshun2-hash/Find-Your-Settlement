@@ -7,6 +7,7 @@ const files={
  '/index.html':['text/html; charset=utf-8','public/index.html'],
  '/en.html':['text/html; charset=utf-8','public/en.html'],
  '/style.css':['text/css; charset=utf-8','public/style.css'],
+ '/favicon.svg':['image/svg+xml','public/favicon.svg'],
  '/app.mjs':['text/javascript; charset=utf-8','public/app.mjs'],
  '/room-qr.mjs':['text/javascript; charset=utf-8','public/room-qr.mjs'],
  '/i18n.mjs':['text/javascript; charset=utf-8','public/i18n.mjs'],
