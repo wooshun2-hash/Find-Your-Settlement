@@ -7,7 +7,7 @@ const read=path=>readFile(path,'utf8');
 const html=await read('public/index.html');
 let styles=await read('public/style.css');
 const pictures={};
-for(const file of ['events.webp','regions.jpg','isles.jpg','continent.jpg','playfield.jpg','settlements.png','world-density.png','korea-density.png']){
+for(const file of ['hamlets.webp','townships.webp','events.webp','regions.jpg','isles.jpg','continent.jpg','playfield.jpg','settlements.png','world-density.png','korea-density.png']){
  const mime=file.endsWith('.jpg')?'jpeg':file.split('.').pop();
  const uri='data:image/'+mime+';base64,'+(await readFile('public/'+file)).toString('base64');
  pictures['/'+file]=uri;

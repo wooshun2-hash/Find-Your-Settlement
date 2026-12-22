@@ -28,7 +28,21 @@ function mapPicker(){
 }
 const terrainName=cell=>trTerrainName(cell,koTerrainName);
 const details=(i,turn,eventCount)=>trDetails(koDetails(i,turn,eventCount));
-const settlementStyle=(i,turn,count)=>trSettlement(koSettlementStyle(i,turn,count));
+const villageTitles=[
+ ['산악 야영지','Alpine camp'],['산장','Mountain lodge'],['산비탈 마을','Alpine village'],['산악 산업 마을','Mountain industry'],
+ ['숲속 야영지','Forest camp'],['숲속 농가','Woodland cottage'],['숲속 마을','Forest village'],['산림 마을','Woodland town'],
+ ['사막 야영지','Desert camp'],['사막 마을','Desert village'],['해안 어촌','Fishing village'],['해안 마을','Coastal village'],
+ ['강가 움막','Riverside hut'],['강변 마을','Riverside village'],null,['계단식 농경 마을','Terraced village'],
+ null,['물레방아 마을','Watermill village'],null,null,null,null,null,['사막 도시','Desert town'],
+ null,['숲속 도시','Woodland city'],['녹지 도시','Garden city'],['산악 광산촌','Mountain mining town']
+];
+function settlementStyle(i,turn,count){
+ const style=trSettlement(koSettlementStyle(i,turn,count));
+ if(!style)return null;
+ const {art}=geography.siteArt(i,islands,style.sprite,turn);
+ const title=villageTitles[art];
+ return title?{...style,title:L(...title)}:style;
+}
 const roadDevelopment=turn=>trRoad(koRoadDevelopment(turn));
 const localizedEvents=turn=>islands?isles.events(turn,isEn):trTurnEvents(turn,turnEvents(turn));
 const eventCount=turn=>turnEvents(turn).length;
@@ -224,7 +238,7 @@ function mapSurface(turn,pop,draft,interactive,badges=false){
    const active=interactive&&i===selected;
    const point=pop[i]?settlementPoint(i,turn):null;
    const position=point?'style="--settlement-x:'+point[0]+'%;--settlement-y:'+point[1]+'%;--digits:'+number(pop[i]).length+';"':'';
-   const counts=(pop[i]?'<b class="pop '+(point?'map-pin':'')+(islands&&(i===21||isles.bridge.includes(i))?' port-pin':'')+'" '+position+'>'+number(pop[i])+'</b>':'')
+   const counts=(pop[i]?'<b class="pop '+(point?'map-pin':'')+(point&&(point[1]>63||islands&&isles.bridge.includes(i))?' pin-above':'')+'" '+position+'>'+number(pop[i])+'</b>':'')
        +(draft[i]?'<b class="planned">+'+draft[i]+'</b>':'');
    const appearance=settlementStyle(i,turn,pop[i]);
    const label=coord(i)+' '+nameAt(i)+(landform!==kind?', '+terrainName(cell):'')+L(', 인구 '+pop[i]+'명',', Pop. '+pop[i])+(appearance?', '+appearance.title:'')
@@ -318,7 +332,7 @@ function inspector(t,pop){
    <div class="site-title-wrap"><div class="site-meta"><span class="site-coord">${coord(selected)}</span><span>${d.climate}${nameAt(selected)===d.land?'':' · '+d.land}</span></div><h2 id="map-panel-title">${nameAt(selected)}</h2></div>
    ${panelClose()}
   </div>
-  ${town?`<div class="town-preview town-${town.tone}"><span aria-hidden="true" class="town-art" style="--sprite-x:${town.sprite%4/3*100}%;--sprite-y:${Math.floor(town.sprite/4)*50}%"></span><div><strong>${town.title}</strong><span>${L(`정착 인구 ${number(pop[selected])}명`,`Population ${number(pop[selected])}`)}</span></div></div>`:''}
+  ${town?`<div class="town-preview town-${town.tone}"><canvas aria-hidden="true" class="town-art" width="88" height="88" data-town="${selected}" data-sprite="${town.sprite}" data-turn="${t-1}" data-isles="${islands}"></canvas><div><strong>${town.title}</strong><span>${L(`정착 인구 ${number(pop[selected])}명`,`Population ${number(pop[selected])}`)}</span></div></div>`:''}
   ${facilities?`<div class="site-facilities">${facilities}</div>`:''}
   <div class="factors-wrap">
    <div class="section-label">${L('자연 · 인문 환경','Natural & Human Factors')}</div>

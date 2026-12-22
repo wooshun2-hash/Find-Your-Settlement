@@ -16,7 +16,7 @@ try{
   return r;
  }
  assert.match(await (await call('/')).text(),/정착지를 찾아라/);
- for(const path of ['/style.css','/app.mjs','/rules.mjs','/room-qr.mjs','/playfield.jpg','/settlements.png','/isles.jpg','/regions.jpg','/events.webp','/isles.mjs'])await call(path);
+ for(const path of ['/style.css','/app.mjs','/rules.mjs','/room-qr.mjs','/playfield.jpg','/settlements.png','/isles.jpg','/regions.jpg','/events.webp','/hamlets.webp','/townships.webp','/isles.mjs'])await call(path);
  const host=await (await call('/api/create',{turnSeconds:60})).json();
  const path='/api/'+host.state.code;
  const student=await (await call(path+'/join',{name:'별빛 탐험대'})).json();

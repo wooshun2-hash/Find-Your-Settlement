@@ -892,7 +892,7 @@ body:has(#app[data-screen="play"]) .mast{display:none}
 .town-preview strong,.town-preview div>span{display:block}
 .town-preview strong{font-size:.94rem;color:#fff4d8}
 .town-preview div>span{font-size:.8rem;color:#e5dab8;margin-top:2px}
-.town-art{width:64px;aspect-ratio:8/7;flex:none;background:url('/settlements.png') var(--sprite-x) var(--sprite-y)/400% 300% no-repeat}
+.town-art{width:64px;height:64px;flex:none}
 .town-farm{background:#2d4034;border-color:#7f9c64}
 .town-tiled{background:#43382e;border-color:#b38d60}
 .town-mechanized{background:#304239;border-color:#849d7e}
@@ -1410,7 +1410,7 @@ i.map-sample{background:url('/playfield.jpg') center/cover}
  left:clamp(var(--edge),var(--settlement-x),100% - var(--edge));
  top:clamp(1px,var(--settlement-y) + var(--offset),100% - var(--height) - 1px)
 }
-.map.isles .pop.port-pin{--offset:calc(-1.8cqw - var(--height))}
+.map .pop.pin-above{--offset:calc(-1.8cqw - var(--height))}
 .tile:has(.planned) .pop.map-pin{top:auto;bottom:1px}
 @container (max-width:540px){
  .map-grid .pop.map-pin,.map-grid .planned{font-size:min(11px,2.45cqw);padding:1px 3px;line-height:1.1}

@@ -56,16 +56,102 @@ function building(ctx,x,y,size,roof){
  ctx.fillStyle='#46392b';ctx.fillRect(-3,2,2,3);
  ctx.restore();
 }
-function townSprite(ctx,[x,y],sprite,wanted,turn,island=false){
- let size=wanted;
+// The painted ground at a village can differ from the economic terrain
+// of its tile (notably the eastern forest and the southern dune ports).
+const hamlets=new Image(),townships=new Image();
+hamlets.src='/hamlets.webp';
+townships.src='/townships.webp';
+const localGround=[
+ {14:'forest',15:'forest',19:'hill',20:'hill',21:'hill',23:'forest',24:'forest',25:'hill',28:'forest',29:'forest',37:'forest',38:'forest',39:'river',44:'sand',47:'hill',50:'hill',52:'sand'},
+ {2:'forest',9:'hill',11:'forest',12:'plain',14:'hill',15:'forest',19:'hill',21:'river',24:'forest',25:'forest',28:'plain',37:'forest',42:'forest',44:'sand',46:'forest',47:'plain',50:'hill',51:'forest',53:'sand',60:'forest',61:'sand'}
+];
+const groundNames={M:'alpine',H:'hill',R:'river',C:'shore',F:'plain',D:'sand'};
+// Slots 0–15 are hamlets, 16–31 are townships and foreground scenery.
+function villageArt(ground,sprite,turn,variant){
+ if(ground==='alpine'){
+  if(turn<2)return 0;
+  if(turn<10)return turn>=6||variant?2:1;
+  return turn>=16&&variant?27:3;
+ }
+ if(sprite===5)return variant&&turn>=16?23:22;
+ if(ground==='sand')return turn>=16?23:turn<2||turn<10&&variant?8:9;
+ if(sprite===6)return variant&&ground!=='shore'?20:21;
+ if(sprite===7)return turn>=8?20:11;
+ if(sprite===4){
+  if(ground==='forest'||ground==='hill')return variant?7:25;
+  return ground==='river'||variant?26:24;
+ }
+ if(sprite===3)return 18;
+ if(ground==='forest')return turn<2?4:turn>=10?7:turn>=6||variant?6:5;
+ if(ground==='shore')return turn<3||turn<7&&variant?10:11;
+ if(ground==='river')return turn<2?12:turn<7?13:17;
+ if(ground==='hill')return turn<2?4:turn<5&&!variant?5:15;
+ return turn<2?28:turn>=12?19:turn>=7?16:14;
+}
+// Prefilter once per illustration. Direct 310px -> 35px samples lose roofs
+// and produce bright speckles on dark trees in some canvas implementations.
+const artCache=new Map();
+function localTile(id){
+ if(artCache.has(id))return artCache.get(id);
+ const sheet=id<16?hamlets:townships;
+ if(!sheet.naturalWidth)return;
+ const unit=sheet.naturalWidth/4,slot=id%16;
+ let source=sheet,sx=(slot%4)*unit+2,sy=Math.floor(slot/4)*unit+2,sw=unit-4;
+ for(const side of [156,78]){
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=side;
+  const g=tile.getContext('2d');
+  g.imageSmoothingQuality='high';
+  g.drawImage(source,sx,sy,sw,sw,0,0,side,side);
+  source=tile;sx=sy=0;sw=side;
+ }
+ const g=source.getContext('2d');
+ const fade=g.createRadialGradient(39,39,22,39,39,42);
+ fade.addColorStop(0,'#fff');fade.addColorStop(.65,'#ffffffdd');fade.addColorStop(1,'#ffffff00');
+ g.globalCompositeOperation='destination-in';
+ g.fillStyle=fade;g.fillRect(0,0,78,78);
+ artCache.set(id,source);
+ return source;
+}
+function drawLocalArt(ctx,id,x,y,size,flip=false){
+ const tile=localTile(id);
+ if(!tile)return;
+ ctx.save();
+ ctx.translate(x,y);
+ if(flip)ctx.scale(-1,1);
+ ctx.drawImage(tile,-size/2,-size/2,size,size);
+ ctx.restore();
+}
+export function siteArt(index,island,sprite,turn,lot=0){
+ const cell=(island?isles.cells:cells)[index];
+ const ground=localGround[+island][index]??groundNames[cell.kind];
+ const seed=index*17+lot*7+(island?5:0);
+ const variant=(seed+Math.floor(index/9))%3===0;
+ // Outlying lots grow homes around the refinery or docks, never a second hub.
+ const localSprite=lot&&sprite===5?9:lot&&sprite===6?7:sprite;
+ const art=villageArt(ground,localSprite,turn,variant);
+ return {art,seed,ground};
+}
+function townSprite(ctx,[x,y],sprite,wanted,turn,index,island=false,lot=0){
+ const {art,seed,ground}=siteArt(index,island,sprite,turn,lot);
+ const mountain=ground==='alpine',woodland=ground==='forest';
+ let size=Math.round(wanted*(mountain ? .93 : woodland ? 1 : .96));
  while(size>26&&!dryFootprint(x,y,Math.ceil(size*.47),island?islandWet:wetAt))size-=5;
  const flood=waterLayers.get(Number(island)*24+turn);
  const inundated=flood&&flood.alpha[Math.floor(y)*width+Math.floor(x)]>100;
  if(inundated){
   ctx.save();
   ctx.beginPath();ctx.rect(x-size,y-size,size*2,size*1.12);ctx.clip();
- }else softShadow(ctx,x+3,y+size*.25,size*.6,size*.21);
- if(spriteAtlas?.naturalWidth){
+ }else softShadow(ctx,x+size*.06,y+size*.25,size*.5,size*.17);
+ if((art<16?hamlets:townships).naturalWidth){
+  const facing=seed%2?1:-1;
+  drawLocalArt(ctx,art,x,y,size,facing<0);
+  // Break the silhouette with foreground cover on the downhill side.
+  const cover=mountain?31:woodland?(seed%2?30:29):ground==='plain'||ground==='hill'?29:null;
+  if(cover!==null&&!inundated){
+   drawLocalArt(ctx,cover,x+facing*size*.34,y+size*.22,size*(woodland ? .43 : .32),seed%3===1);
+  }
+ }else if(spriteAtlas?.naturalWidth){
   const sw=160,sh=140,h=size*sh/sw;
   ctx.drawImage(spriteAtlas,(sprite%4)*sw,Math.floor(sprite/4)*sh,sw,sh,x-size/2,y-h/2,size,h);
  }else{
@@ -266,10 +352,16 @@ for(const i of [28,31,32,33,58]){
   if(site){stations.push(site);break}
  }
 }
-const stationSafeSlots=siteSlots.map(lots=>{
+const transportLines=[...roads,...railways,airportAccess].flat();
+// Narrow lots between the highway, runway, river bends and eastern coast.
+const insetLots={26:[1076,287],32:[731,440],33:[914,436],40:[594,486]};
+const stationSafeSlots=siteSlots.map((lots,index)=>{
  const clear=(point,size)=>stations.every(site=>stationClear(site,point,size));
- const primary=lots.find(point=>clear(point,69));
- return primary?[primary,...lots.filter(point=>point!==primary&&clear(point,50))]:lots;
+ const away=([x,y],r)=>transportLines.every(([a,b])=>(a-x)**2+(b-y)**2>r*r);
+ const primary=insetLots[index]??lots.find(point=>clear(point,69)&&away(point,31))??lots.find(point=>clear(point,69));
+ if(!primary)return lots;
+ return [primary,...lots.filter(point=>clear(point,50)&&away(point,23)&&
+  Math.hypot(primary[0]-point[0],primary[1]-point[1])>49)];
 });
 export const hasRailStation=index=>stations.some(station=>station.index===index);
 function dashed(ctx,color,size,points,pattern){
@@ -715,9 +807,9 @@ function drawMap(canvas,pop,turn,mode,structures){
   if(mode==='population')glow(ctx,x,y,n);
   const style=settlementStyle(index,turn,n);
   const wanted=(style.sprite===0?37:style.sprite===4?56:46)+(n>=150?13:n>=65?7:0);
-  if(n>=95&&sites[1])townSprite(ctx,sites[1],style.sprite,Math.round(wanted*.72),turn);
-  if(n>=235&&sites[2])townSprite(ctx,sites[2],style.sprite,Math.round(wanted*.63),turn);
-  townSprite(ctx,sites[0],style.sprite,wanted,turn);
+  if(n>=95&&sites[1])townSprite(ctx,sites[1],style.sprite,Math.round(wanted*.72),turn,index,false,1);
+  if(n>=235&&sites[2])townSprite(ctx,sites[2],style.sprite,Math.round(wanted*.63),turn,index,false,2);
+  townSprite(ctx,sites[0],style.sprite,wanted,turn,index);
  }
  if(turn>=RAIL_TURN)for(const station of stations)drawStation(ctx,station,turn>=HIGH_SPEED_TURN);
 }
@@ -734,8 +826,15 @@ export function paintMaps(root){
   const repaint=()=>paintMaps(root);
   spriteAtlas.addEventListener('load',repaint,{once:true});
   spriteAtlas.addEventListener('error',repaint,{once:true});
-  if(!eventAtlas.complete)eventAtlas.addEventListener('load',repaint,{once:true});
+  for(const image of [eventAtlas,hamlets,townships])if(!image.complete)image.addEventListener('load',repaint,{once:true});
   spriteAtlas.src=spriteURL;
+ }
+ for(const preview of root.querySelectorAll('canvas[data-town]')){
+  const {town,isles,sprite,turn}=preview.dataset;
+  const {art,seed}=siteArt(+town,isles==='true',+sprite,+turn);
+  const ctx=preview.getContext('2d');
+  ctx.clearRect(0,0,88,88);
+  drawLocalArt(ctx,art,44,44,84,seed%2===0);
  }
  trafficLayers=trafficLayers.filter(({canvas})=>canvas.isConnected&&!root.contains(canvas));
  for(const canvas of canvases){
@@ -763,9 +862,9 @@ export function paintMaps(root){
 // Surveyed in the same 1200 × 800 space as the background. Avoid river bends,
 // cliff edges and the space used by mines, the dam and the runway.
 const islandAnchors={
- 1:[205,58],10:[167,176],11:[375,187],16:[958,195],20:[365,264],21:[476,317],
- 29:[303,381],30:[469,382],32:[732,377],33:[895,402],34:[992,378],39:[458,505],
- 46:[217,633],47:[326,638],53:[1112,640],60:[872,742],61:[983,738]
+ 1:[158,75],2:[345,51],10:[150,198],11:[368,187],16:[1030,191],24:[910,289],25:[1015,305],27:[106,362],28:[198,366],35:[1110,359],20:[352,276],21:[476,317],
+ 29:[303,381],30:[469,382],32:[732,377],33:[895,405],34:[992,378],39:[458,505],
+ 46:[217,633],47:[291,642],51:[895,650],53:[1112,640],60:[872,742],61:[983,738]
 };
 const islandPoint=i=>islandAnchors[i]??[(i%9+.5)*cellW,(Math.floor(i/9)+.49)*cellH];
 const islandDocks={
@@ -785,16 +884,20 @@ const islandTracks=[
 const islandRoads=islandTracks.map((line,index)=>offsetPath(line,index===0?-14:14));
 // Before industrialization the paths end in a narrow trail along the contour.
 const mineAccess=[
- {road:0,split:15,pad:[256,222],trail:[[264,219],[245,230],[213,236],[194,246],[155,250]]},
- {road:2,split:18,pad:[960,224],trail:[[935,233],[954,249],[984,257],[1010,254],[1034,261]]}
+ {road:0,split:15,pad:[256,222],trail:[[264,219],[244,231],[211,238],[187,230],[179,217],[155,204]]},
+ {road:2,split:18,pad:[960,224],trail:[[938,232],[955,245],[980,250],[1011,238],[1025,215],[1030,201]]}
 ];
 const valleyRoads=islandRoads.slice();
 for(const {road,split} of mineAccess)valleyRoads[road]=islandRoads[road].slice(split);
-function drawFoothills(ctx,turn){
+function drawFoothills(ctx,turn,pop){
  for(const {road,split,pad,trail} of mineAccess){
   if(turn<MINE_TURN){
    const path=smooth([valleyRoads[road][0],...trail]);
    drawTrail(ctx,path,4);
+   if(!pop[road===0?10:16]){
+    const [x,y]=path.at(-1);
+    drawLocalArt(ctx,31,x,y,17);
+   }
   }else{
    const spur=islandRoads[road].slice(0,split+1);
    stroke(ctx,'#9c927a',6,spur);
@@ -961,7 +1064,7 @@ function drawIsles(canvas,pop,turn,mode,structures){
  if(stage&&!open)drawLandings(ctx,turn);
  if(stage)drawRoads(ctx,stage.id,false,[...coastalRoads,...(turn>=13?[oilLink]:[]),...(turn>=AIRPORT_TURN?[airportLink]:[])]);
  if(turn>=13)drawEastJunction(ctx,turn);
- if(stage)drawFoothills(ctx,turn);
+ if(stage)drawFoothills(ctx,turn,pop);
  if(turn>=RAIL_TURN)drawRail(ctx,express,express?connectedTracks:islandTracks,islandRailBridges);
  if(stage)drawTermini(ctx,structures,turn,islandEnds);
  if(open)drawSuspension(structures,express,true);
@@ -981,7 +1084,7 @@ function drawIsles(canvas,pop,turn,mode,structures){
   const center=islandPoint(i);
   if(mode==='population')glow(ctx,...center,n);
   const style=isles.settlementStyle(i,turn,n);
-  townSprite(ctx,center,style.sprite,n>100?58:46,turn,true);
+  townSprite(ctx,center,style.sprite,n>100?58:n<15?43:48,turn,i,true);
  }
  if(turn>=20&&canvas.closest('[data-report]'))windFarm(ctx,0);
  if(turn>=RAIL_TURN)for(const station of islandStations)drawStation(ctx,station,turn>=HIGH_SPEED_TURN);
