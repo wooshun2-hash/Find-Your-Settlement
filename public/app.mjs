@@ -224,12 +224,26 @@ function effectsAt(i,turn){
 }
 const effectTitle=(effect,turn)=>isEn?localizedEvents(turn)[effect.index]?.title??effect.title:effect.title;
 // Disasters from the last resolved turn, marked on the map so students can see where they struck.
+// The fog emoji renders as a nearly blank white tile on several platforms.
+function eventSymbol(icon){
+ if(!icon.startsWith('🌫'))return icon;
+ return `<svg class="ash-symbol" aria-hidden="true" viewBox="0 0 24 24">
+  <path fill="#ccd2ce" stroke="#515760" stroke-width="1.3" d="M6 13a4 4 0 0 1-.4-8 5.8 5.8 0 0 1 10.7 1A3.8 3.8 0 1 1 18 13Z"/>
+  <path fill="none" stroke="#e89145" stroke-width="2.6" stroke-linecap="round" d="m7 16-2 2m9-2-4 5m10-5-2 2"/>
+ </svg>`;
+}
 function hazardAt(i,turn){
  const result=turn>=0?effectsAt(i,turn):null;
  if(!result)return null;
  const harm=effect=>Math.min(effect.change.rate??0,0)+Math.min(effect.change.capacity??0,0)/400+Math.min(0,(effect.change.water??0)+(effect.change.jobs??0)+(effect.change.transit??0))/20;
  const worst=result.effects.filter(effect=>harm(effect)<-.04).sort((a,b)=>harm(a)-harm(b))[0];
  return worst?{icon:worst.icon,title:effectTitle(worst,turn)}:null;
+}
+function hazardPosition(i,turn,point){
+ // Leave the caldera, gullies and the upper river crossing visible.
+ if(turn===9&&!islands&&i===12)return ' hazard-center';
+ if(turn===9&&islands&&i===20)return ' hazard-left';
+ return point&&point[0]>60&&point[1]>63?' hazard-left':'';
 }
 function mapSurface(turn,pop,draft,interactive,badges=false){
  const tiles=cells.map((cell,i)=>{
@@ -244,7 +258,7 @@ function mapSurface(turn,pop,draft,interactive,badges=false){
    const label=coord(i)+' '+nameAt(i)+(landform!==kind?', '+terrainName(cell):'')+L(', 인구 '+pop[i]+'명',', Pop. '+pop[i])+(appearance?', '+appearance.title:'')
        +(turn>=HARBOR_TURN&&hasHarbor(i)?L(', 항구 있음',', Harbor'):'')+(turn>=RAIL_TURN&&hasRailStation(i)?L(', 기차역 있음',', Rail Station'):'')+(infrastructureAt(i,turn).map(tag=>', '+facilityInfo(tag)[1]).join(''))+(draft[i]?L(', 새로 배치 '+draft[i]+'명',', Placed +'+draft[i]):'')+(badges&&hazardAt(i,turn)?L(', 지난 사건 피해: ',', Hit by: ')+hazardAt(i,turn).title:'');
    const hazard=badges?hazardAt(i,turn):null;
-   const hazardMark=hazard?`<span class="hazard" title="${esc(hazard.title)}" aria-hidden="true">${hazard.icon}</span>`:'';
+   const hazardMark=hazard?`<span class="hazard${hazardPosition(i,turn,point)}" title="${esc(hazard.title)}" aria-hidden="true">${eventSymbol(hazard.icon)}</span>`:'';
    const corner=active?'<span class="sel-frame" aria-hidden="true"></span>':'';
    const tag=(islands?islandNames:arkaNames)[i]?`<span class="tile-tag" aria-hidden="true">${esc((islands?islandNames:arkaNames)[i])}</span>`:'';
    return interactive
@@ -300,7 +314,7 @@ function tileEffects(t){
  const result=effectsAt(selected,turn);
  if(!result)return '';
  const harmful=change=>(change.rate??0)<0||(change.capacity??0)<0||['water','transit','jobs'].some(key=>(change[key]??0)<0);
- const rows=result.effects.map(effect=>`<li class="effect ${harmful(effect.change)?'harm':''}"><span class="effect-icon" aria-hidden="true">${effect.icon}</span><b>${esc(effectTitle(effect,turn))}</b><span class="effect-chips">${effectChips(effect.change)}</span></li>`);
+ const rows=result.effects.map(effect=>`<li class="effect ${harmful(effect.change)?'harm':''}"><span class="effect-icon" aria-hidden="true">${eventSymbol(effect.icon)}</span><b>${esc(effectTitle(effect,turn))}</b><span class="effect-chips">${effectChips(effect.change)}</span></li>`);
  if(result.recovery)rows.push(`<li class="effect recover"><span class="effect-icon" aria-hidden="true">↺</span><b>${L('지난 재해에서 회복','Recovered from last disaster')}</b><span class="effect-chips">${effectChips(result.recovery)}</span></li>`);
  return `<div class="tile-effects"><div class="section-label">${L(`지난 사건이 이 땅에 준 영향 · ${yearLabel(turn)}`,`Last Events Here · ${yearLabel(turn)}`)}</div>
   ${rows.length?`<ul>${rows.join('')}</ul>`:`<p class="effects-none">${L('지난 사건은 이 땅에 직접 영향을 주지 않았어요.','Last turn’s events did not directly affect this tile.')}</p>`}</div>`;
@@ -425,7 +439,7 @@ const islandArt=[
 ];
 function cardIllustration(turn,i,icon){
  const id=(islands?islandArt:arkaArt)[turn][i];
- return id==null?icon:`<i class="event-art" style="background-position:${id%4*100/3}% ${Math.floor(id/4)*12.5}%"></i>`;
+ return id==null?eventSymbol(icon):`<i class="event-art" style="background-position:${id%4*100/3}% ${Math.floor(id/4)*12.5}%"></i>`;
 }
 function eventCard(t){
  const events=localizedEvents(t);
@@ -519,7 +533,7 @@ function eventTicker(t){
  const turn=t-1;
  if(turn<0||state.briefing)return '';
  const events=localizedEvents(turn);
- return `<button type="button" class="event-ticker" data-do="event-open" title="${L('지난 사건 다시 보기','Review last events')}"><span class="ticker-label">${L(`지난 사건 · ${yearLabel(turn)}`,`Last events · ${yearLabel(turn)}`)}</span>${events.map(({icon,title})=>`<span class="ticker-item"><span aria-hidden="true">${icon}</span><span class="ticker-text">${esc(title)}</span></span>`).join('')}</button>`;
+ return `<button type="button" class="event-ticker" data-do="event-open" title="${L('지난 사건 다시 보기','Review last events')}"><span class="ticker-label">${L(`지난 사건 · ${yearLabel(turn)}`,`Last events · ${yearLabel(turn)}`)}</span>${events.map(({icon,title})=>`<span class="ticker-item"><span aria-hidden="true">${eventSymbol(icon)}</span><span class="ticker-text">${esc(title)}</span></span>`).join('')}</button>`;
 }
 function gameplay(){
  const t=state.turn;

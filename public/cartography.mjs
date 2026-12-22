@@ -1225,13 +1225,21 @@ function drawLandscapeEvents(ctx,turn,island,pop){
   for(const [x,y] of dry)miniature(ctx,1,x,y,43);
  }
  if(turn===9){
-  const [x,y]=island?[205,46]:[529,105];
-  const smoke=ctx.createRadialGradient(x,y,2,x,y,78);
+  // Follow the exposed gullies between the permanent settlement sites.
+  const [x,y]=island?[217,42]:[523,87];
+  const flows=island?[
+   [[211,58],[206,68],[210,74],[197,86],[191,103]],
+   [[223,58],[239,69],[236,78],[245,89],[243,100]]
+  ]:[
+   [[516,104],[511,112],[514,122],[500,139],[502,153]],
+   [[532,102],[537,115],[548,124],[542,139],[549,149]]
+  ];
+  const smoke=ctx.createRadialGradient(x,y,2,x,y,63);
   smoke.addColorStop(0,'#ff6920e0');smoke.addColorStop(.54,'#51363396');smoke.addColorStop(1,'#21191700');
-  ellipse(ctx,smoke,x,y,78,68);
-  for(const dir of [-1,1]){
-   const lava=Array.from({length:60},(_,n)=>[x+dir*(n*.55+Math.sin(n*.28)*3+grain(n*.42,dir)*3),y+n]);
-   stroke(ctx,'#672914b8',4,lava);stroke(ctx,'#ff7327',1.7,lava.slice(0,52));stroke(ctx,'#ffe18a',.7,lava.slice(0,42));
+  ellipse(ctx,smoke,x,y,63,52);
+  for(const flow of flows){
+   const lava=smooth([[x,y],...flow]);
+   stroke(ctx,'#672914b8',4,lava);stroke(ctx,'#ff7327',1.7,lava.slice(0,-2));stroke(ctx,'#ffe18a',.7,lava.slice(0,-6));
   }
   miniature(ctx,2,x,y-3,80);
  }

@@ -1262,6 +1262,10 @@ body:has(#app[data-screen="play"]) #notice{bottom:80px}
  background:rgba(60,12,6,.78);box-shadow:0 0 0 2px #ff8f7a,0 2px 8px rgba(0,0,0,.5);
  animation:hazardPulse 2.4s ease-in-out infinite
 }
+.ash-symbol{display:block;width:1.2em;height:1.2em}
+.hazard .ash-symbol{width:85%;height:85%}
+.hazard.hazard-left{right:auto;left:6%;top:30%}
+.hazard.hazard-center{right:50%;translate:50% 0}
 .tile.has-draft .hazard{top:auto;bottom:6%}
 @keyframes hazardPulse{50%{box-shadow:0 0 0 2px #ff8f7a,0 0 0 6px rgba(255,143,122,.22),0 2px 8px rgba(0,0,0,.5)}}
 
