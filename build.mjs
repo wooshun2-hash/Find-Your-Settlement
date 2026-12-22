@@ -20,7 +20,7 @@ for(const [url,[type,file]] of Object.entries(files)){
  assets[url]=[type,await readFile(file,'utf8')];
  await copyFile(file,'dist/public'+url);
 }
-const pictures={'events.webp':'image/webp','regions.jpg':'image/jpeg','isles.jpg':'image/jpeg','continent.jpg':'image/jpeg','playfield.jpg':'image/jpeg','settlements.png':'image/png','world-density.png':'image/png','korea-density.png':'image/png'};
+const pictures={'favicon.png':'image/png','favicon.ico':'image/x-icon','events.webp':'image/webp','regions.jpg':'image/jpeg','isles.jpg':'image/jpeg','continent.jpg':'image/jpeg','playfield.jpg':'image/jpeg','settlements.png':'image/png','world-density.png':'image/png','korea-density.png':'image/png'};
 let program='export const assets='+JSON.stringify(assets)+';\n';
 for(const [file,type] of Object.entries(pictures)){
  const data=(await readFile('public/'+file)).toString('base64');
