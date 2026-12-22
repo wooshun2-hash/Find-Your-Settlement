@@ -90,9 +90,13 @@ const arkaNames=isEn?enLandmarks:{22:'푸른강 상류',23:'물굽이 들판',31
 const nameAt=i=>(islands?islandNames:arkaNames)[i]||(isEn?enTerrain[cells[i].kind]:terrain[cells[i].kind][0]);
 const btn=(name,action,classes='button',more='')=>'<button type="button" class="'+classes+'" data-do="'+action+'" '+more+'>'+name+'</button>';
 const inviteURL=()=>location.origin+langPrefix+'?room='+state.code;
-function inviteQR(){
+function inviteQR(expanded=false){
  const path=roomQRPath(inviteURL());
- return path?`<div class="invite-qr"><svg role="img" aria-label="${L('학생 입장 QR 코드','Student join QR code')}" viewBox="-4 -4 45 45" shape-rendering="crispEdges"><rect x="-4" y="-4" width="45" height="45" fill="#fff"/><path d="${path}" fill="#102b25"/></svg><div><strong>${L('QR로 바로 입장','Scan to Join')}</strong><p>${L('학생 기기의 카메라로 찍으면 이 방에 바로 접속해요.','Scan with a student device to open this room.')}</p></div></div>`:'';
+ if(!path)return '';
+ const svg=`<svg role="img" aria-label="${L('학생 입장 QR 코드','Student join QR code')}" viewBox="-4 -4 45 45" shape-rendering="crispEdges"><rect x="-4" y="-4" width="45" height="45" fill="#fff"/><path d="${path}" fill="#102b25"/></svg>`;
+ if(expanded)return `<div class="qr-display">${svg}<strong>${esc(state.code)}</strong></div>`;
+ return btn(svg+'<span>⤢ '+L('QR 크게 보기','Enlarge QR code')+'</span>','zoom-qr','invite-qr','aria-haspopup="dialog"');
+
 }
 const eventSites=[22,21,31,22,25,42,40,30,25,4,12,22,30,42,40,25,33,22,44,22,38,43,52,57];
 const compactMap=matchMedia('(max-width: 680px) and (orientation: portrait)');
@@ -1137,6 +1141,7 @@ document.addEventListener('click',async event=>{
    }
   }
   else if(action==='close')modal.close();
+  else if(action==='zoom-qr')dialog(L('학생 입장 QR 코드','Scan to join'),inviteQR(true));
   else if(action==='create')askCreate();
   else if(action==='copy')await copyText(inviteURL(),L('입장 링크를 복사했어요.','Join link copied.'));
   else if(action==='copy-code')await copyText(state.code,L('방 코드('+state.code+')를 복사했어요.','Room code ('+state.code+') copied.'));
