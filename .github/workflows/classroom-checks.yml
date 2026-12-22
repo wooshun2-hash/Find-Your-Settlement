@@ -18,6 +18,7 @@ jobs:
       - run: node qr-test.mjs
       - run: node build.mjs
       - run: node smoke.mjs
+      - run: node isles-test.mjs
       - run: node verify-http.mjs
       - name: Verify live classroom on Workers
         timeout-minutes: 4

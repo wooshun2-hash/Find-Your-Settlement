@@ -1,6 +1,7 @@
+import {isles} from '/isles.mjs';
 
 import {cells,RAIL_TURN,HIGH_SPEED_TURN,HARBOR_TURN,CONTAINER_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,roadDevelopment,settlementStyle,isLowCoast,MINE_TURN,DAM_TURN,AIRPORT_TURN,MINE_TILES,DAM_TILE,AIRPORT_TILE,MINE_SITES,DAM_SITE,AIRPORT_SITE,AIRPORT_ROAD} from '/rules.mjs';
-import {waterBits} from '/terrain-mask.mjs';
+import {waterBits,islandWaterBits} from '/terrain-mask.mjs';
 
 const width=1200,height=800,cellW=width/9,cellH=height/7;
 const roofs=['#ad613c','#d09358','#92614e','#bb7751'];
@@ -8,6 +9,14 @@ const water=atob(waterBits);
 const maskColumns=200,maskRows=134;
 const spriteURL='/settlements.png';
 let spriteAtlas;
+const eventAtlas=new Image();
+eventAtlas.src='/events.webp';
+const islandWater=atob(islandWaterBits);
+function islandWet(x,y){
+ if(x<0||x>=width||y<0||y>=height)return true;
+ const i=Math.floor(y/4)*300+Math.floor(x/4);
+ return Boolean(islandWater.charCodeAt(i>>3)&(1<<(i&7)));
+}
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let trafficLayers=[],trafficFrame=0;
 
@@ -16,9 +25,9 @@ function wetAt(x,y){
  const i=Math.floor(y/height*maskRows)*maskColumns+Math.floor(x/width*maskColumns);
  return Boolean(water.charCodeAt(i>>3)&(1<<(i&7)));
 }
-function dryFootprint(x,y,r){
+function dryFootprint(x,y,r,wet=wetAt){
  for(let dy=-r;dy<=r;dy+=5){
-  for(let dx=-r;dx<=r;dx+=5)if(wetAt(x+dx,y+dy))return false;
+  for(let dx=-r;dx<=r;dx+=5)if(wet(x+dx,y+dy))return false;
  }
  return true;
 }
@@ -47,14 +56,29 @@ function building(ctx,x,y,size,roof){
  ctx.fillStyle='#46392b';ctx.fillRect(-3,2,2,3);
  ctx.restore();
 }
-function townSprite(ctx,[x,y],sprite,wanted){
+function townSprite(ctx,[x,y],sprite,wanted,turn,island=false){
  let size=wanted;
- while(size>26&&!dryFootprint(x,y,Math.ceil(size*.47)))size-=5;
+ while(size>26&&!dryFootprint(x,y,Math.ceil(size*.47),island?islandWet:wetAt))size-=5;
+ const flood=waterLayers.get(Number(island)*24+turn);
+ const inundated=flood&&flood.alpha[Math.floor(y)*width+Math.floor(x)]>100;
+ if(inundated){
+  ctx.save();
+  ctx.beginPath();ctx.rect(x-size,y-size,size*2,size*1.12);ctx.clip();
+ }else softShadow(ctx,x+3,y+size*.25,size*.6,size*.21);
  if(spriteAtlas?.naturalWidth){
   const sw=160,sh=140,h=size*sh/sw;
   ctx.drawImage(spriteAtlas,(sprite%4)*sw,Math.floor(sprite/4)*sh,sw,sh,x-size/2,y-h/2,size,h);
  }else{
   building(ctx,x,y,1,roofs[sprite%roofs.length]);
+ }
+ if(inundated){
+  ctx.restore();
+  const line=y+size*.12;
+  stroke(ctx,'#598f87',2.6,[[x-size*.46,line],[x+size*.46,line]]);
+  for(let j=0;j<5;j++){
+   const px=x+size*(j-2)*.17;
+   stroke(ctx,'#efffe89e',1,[[px-4,line+j%2*2],[px+4,line+j%2*2]]);
+  }
  }
 }
 function glow(ctx,x,y,n){
@@ -98,7 +122,7 @@ function facilityPositions(index,turn){
  return points;
 }
 function townSlots(index,turn){
- const sites=siteSlots[index];
+ const sites=stationSafeSlots[index];
  const reserved=facilityPositions(index,turn);
  if(!reserved.length)return sites;
  const safe=sites.filter(([x,y])=>reserved.every(([fx,fy])=>Math.hypot(x-fx,y-fy)>42));
@@ -128,13 +152,13 @@ const portSites=cells.map((cell,index)=>{
  return best;
 });
 export const hasHarbor=index=>Boolean(portSites[index]);
-function drawPort(ctx,site,turn,index){
+function drawPort(ctx,site,turn,index,wet=wetAt,low=isLowCoast){
  const modern=turn>=CONTAINER_TURN;
- const flooded=turn>=SEA_LEVEL_TURN&&isLowCoast(index);
+ const flooded=turn>=SEA_LEVEL_TURN&&low(index);
  const fx=Math.cos(site.angle),fy=Math.sin(site.angle);
  const world=(a,b)=>[site.x+fx*a-fy*b,site.y+fy*a+fx*b];
  let edge=0;
- while(edge<18&&!wetAt(...world(edge,0)))edge+=2;
+ while(edge<18&&!wet(...world(edge,0)))edge+=2;
  const [x,y]=world(edge,0);
  ctx.save();ctx.translate(x,y);ctx.rotate(site.angle);
  const half=modern?16:11;
@@ -144,7 +168,7 @@ function drawPort(ctx,site,turn,index){
  stroke(ctx,flooded?'#9bb3a8':'#cfbd94',1.3,[[4,-half+1],[6,half]]);
  for(let b=-half+4;b<half;b+=4)stroke(ctx,'#564a3b84',.7,[[-5,b],[4,b]]);
  for(const offset of modern?[-10,9]:[-6,6]){
-  if(!wetAt(...world(edge+8,offset)))continue;
+  if(!wet(...world(edge+8,offset)))continue;
   stroke(ctx,'#183c3a',5.6,[[4,offset],[13,offset]]);
   stroke(ctx,deck,3.7,[[4,offset],[13,offset]]);
   ellipse(ctx,'#373a33',12,offset,.9,.9);
@@ -160,9 +184,9 @@ function drawPort(ctx,site,turn,index){
  ctx.restore();
  for(const [a,b,size,roof] of [[edge-16,-7,.67,'#ad6444'],[edge-22,8,.56,modern?'#7f8c82':'#8b6444']]){
   const [bx,by]=world(a,b);
-  if(dryFootprint(bx,by,6))building(ctx,bx,by,size,roof);
+  if(dryFootprint(bx,by,6,wet))building(ctx,bx,by,size,roof);
  }
- if(turn>=COASTAL_RISK_TURN&&isLowCoast(index)){
+ if(turn>=COASTAL_RISK_TURN&&low(index)){
   const [bx,by]=world(edge+3,half+4);
   ellipse(ctx,'#682f23',bx,by,3.5,2.8);
   ellipse(ctx,flooded?'#e58d6b':'#e1b96c',bx,by-1.5,2.1,2.1);
@@ -198,10 +222,10 @@ function smooth(points){
  }
  return [...sampled,points.at(-1)];
 }
-function bridgeSpans(points){
+function bridgeSpans(points,wet=wetAt){
  const spans=[];
  for(let i=1;i<points.length-1;i++){
-  if(!wetAt(...points[i]))continue;
+  if(!wet(...points[i]))continue;
   const previous=spans.at(-1);
   if(previous&&i-previous[1]<=3)previous[1]=i;
   else spans.push([i,i]);
@@ -209,33 +233,49 @@ function bridgeSpans(points){
  return spans.map(([first,last])=>points.slice(Math.max(0,first-2),last+3));
 }
 const roads=roadRoutes.map(smooth),railways=railRoutes.map(smooth);
-const roadBridges=roads.flatMap(bridgeSpans),railBridges=railways.flatMap(bridgeSpans);
+const roadBridges=roads.flatMap(path=>bridgeSpans(path)),railBridges=railways.flatMap(path=>bridgeSpans(path));
 const airportAccess=smooth(airportRoad),airportBridges=bridgeSpans(airportAccess);
-const stations=[28,31,32,33,58].map(index=>{
- const cell=cells[index];
- const [townX,townY]=siteSlots[index][0]??cellCenter(cell,index);
- let best=null;
- let score=Infinity;
- for(const route of railways){
-  for(let i=1;i<route.length-1;i++){
-   const [x,y]=route[i];
-   if(x<cell.x*cellW+14||x>(cell.x+1)*cellW-14||y<cell.y*cellH+10||y>(cell.y+1)*cellH-10||!dryFootprint(x,y,8))continue;
-   const distance=Math.abs(Math.hypot(townX-x,townY-y)-28);
-   if(distance>=score)continue;
-   const a=route[i-1],b=route[i+1];
-   const angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
-   const side=Math.sign((townY-y)*Math.cos(angle)-(townX-x)*Math.sin(angle))||1;
-   best={index,x,y,angle,side};
-   score=distance;
+// Reserve the rotated platform and the station house, including a small
+// gap around the largest settlement sprite, before picking a rail sample.
+function stationClear({x,y,angle,side},[tx,ty],size){
+ const c=Math.cos(angle),s=Math.sin(angle);
+ const dx=tx-x+7*side*s,dy=ty-y-7*side*c;
+ return Math.abs(dx)>size/2+16*Math.abs(c)+15*Math.abs(s)+3||
+        Math.abs(dy)>size*.4375+16*Math.abs(s)+15*Math.abs(c)+3;
+}
+function stationSite(index,tracks,wet,town,size,target=town,preferred=-1){
+ let best=null,score=Infinity;
+ for(const route of tracks)for(let j=1;j<route.length-1;j++){
+  const [x,y]=route[j];
+  if(Math.floor(x/cellW)+9*Math.floor(y/cellH)!==index||!dryFootprint(x,y,8,wet))continue;
+  const a=route[j-1],b=route[j+1],angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+  for(const side of [preferred,-preferred]){
+   const site={index,x,y,angle,side};
+   if(!stationClear(site,town,size)||!dryFootprint(x-Math.sin(angle)*side*13,y+Math.cos(angle)*side*13,6,wet))continue;
+   const d=Math.hypot(target[0]-x,target[1]-y)+(side===preferred?0:24);
+   if(d<score){best=site;score=d}
   }
  }
  return best;
-}).filter(Boolean);
+}
+// A narrow coastal tile may need a different town lot to fit both buildings.
+const stations=[];
+for(const i of [28,31,32,33,58]){
+ for(const lot of siteSlots[i]){
+  const site=stationSite(i,railways,wetAt,lot,69,i===33?[930,371]:lot);
+  if(site){stations.push(site);break}
+ }
+}
+const stationSafeSlots=siteSlots.map(lots=>{
+ const clear=(point,size)=>stations.every(site=>stationClear(site,point,size));
+ const primary=lots.find(point=>clear(point,69));
+ return primary?[primary,...lots.filter(point=>point!==primary&&clear(point,50))]:lots;
+});
 export const hasRailStation=index=>stations.some(station=>station.index===index);
 function dashed(ctx,color,size,points,pattern){
  ctx.save();ctx.setLineDash(pattern);stroke(ctx,color,size,points);ctx.restore();
 }
-function drawRoads(ctx,stage,airportOpen=false){
+function drawRoads(ctx,stage,airportOpen=false,network=null){
  const styles={
   dirt:['#7861459c',5.3,'#a38958',3.6],
   brick:['#827258ae',6.7,'#a77259',4.7],
@@ -244,15 +284,16 @@ function drawRoads(ctx,stage,airportOpen=false){
  };
  const [shoulder,outer,bed,inner]=styles[stage];
  const deck=stage==='dirt'?'#927957':stage==='brick'?'#b9a281':'#a5aaa0';
- const activeBridges=airportOpen?[...roadBridges,...airportBridges]:roadBridges;
- const activeRoads=airportOpen?[...roads,airportAccess]:roads;
+ const activeBridges=network?network.flatMap(path=>path===straitRoad?islandApproachBridges:bridgeSpans(path,islandWet)):airportOpen?[...roadBridges,...airportBridges]:roadBridges;
+ const activeRoads=network??(airportOpen?[...roads,airportAccess]:roads);
  for(const points of activeBridges){
   stroke(ctx,'#1b3635ab',outer+4,points);
   stroke(ctx,deck,outer+2,points);
  }
+ // Paint shoulders underneath the whole network, including branch end caps.
+ for(const points of activeRoads)stroke(ctx,shoulder,outer,points);
+ for(const points of activeRoads)stroke(ctx,bed,inner,points);
  for(const points of activeRoads){
-  stroke(ctx,shoulder,outer,points);
-  stroke(ctx,bed,inner,points);
   if(stage==='dirt'){
    for(const side of [-1,1])stroke(ctx,'#66543c91',.62,offsetPath(points,side*.85));
   }
@@ -274,12 +315,12 @@ function offsetPath(points,offset){
   return [x+(a[1]-b[1])*offset/length,y+(b[0]-a[0])*offset/length];
  });
 }
-function drawRail(ctx,express){
- for(const points of railBridges){
+function drawRail(ctx,express,tracks=railways,spans=railBridges){
+ for(const points of spans){
   stroke(ctx,'#1b3635ab',11,points);
   stroke(ctx,'#9a9d85',9.1,points);
  }
- for(const points of railways){
+ for(const points of tracks){
   stroke(ctx,express?'#707469':'#57412e',express?7.8:6.5,points);
   dashed(ctx,express?'#bbb5a2':'#b99c74',express?7:5.9,points,[1,4.2]);
   for(const side of [-1,1]){
@@ -297,6 +338,53 @@ function drawStation(ctx,{x,y,angle,side},modern){
  ctx.restore();
  const roof=modern?'#527881':'#a45840';
  building(ctx,x-Math.sin(angle)*side*13,y+Math.cos(angle)*side*13,.62,roof);
+}
+// Keep the turning court and rail stop anchored to the actual vehicle paths.
+function terminus(road,rail,end,bends){
+ const entry=road.at(end),stop=rail.at(end);
+ return {entry,stop,trail:smooth([entry,...bends]),walk:smooth([entry,bends[0],stop])};
+}
+const mainlandEnds=[
+ terminus(roads[0],railways[0],0,[[117,338],[116,355],[101,370]]),
+ terminus(roads[0],railways[0],-1,[[1077,328],[1092,318],[1108,314]]),
+ terminus(roads[1],railways[1],-1,[[610,720],[616,704],[639,694]])
+];
+function drawTrail(ctx,path,width){
+ for(let i=1;i<path.length;i++){
+  const scale=1-i/path.length,segment=[path[i-1],path[i]];
+  ctx.save();
+  ctx.globalAlpha*=Math.min(1,scale*4);
+  stroke(ctx,'#755135b3',.9+width*scale,segment);
+  stroke(ctx,'#d7b477',.45+width*.62*scale,segment);
+  ctx.restore();
+ }
+}
+function drawTermini(ctx,structures,turn,ends){
+ const paved=turn>=13;
+ for(const {entry:[x,y],stop:[u,v],trail,walk} of ends){
+  if(turn<RAIL_TURN){drawTrail(ctx,trail,5);continue}
+  // A narrow service lane leads from the turnaround to the goods shed.
+  stroke(ctx,'#756747',5.5,walk);
+  stroke(ctx,paved?'#989480':'#bf966a',4,walk);
+  softShadow(ctx,u+2,v+4,15,8);
+  ellipse(ctx,paved?'#938e79':'#a78c62',u,v,13,7);
+  grit(ctx,Math.round(u),u,v,12,6,32,['#605947','#c0b79d']);
+  smallShed(structures,u,v-3,.85,turn>=HIGH_SPEED_TURN?'#609195':'#af593a');
+  smallShed(structures,u+9,v+1,.46,'#986243');
+  if(!paved){
+   ellipse(ctx,'#ad8158',x,y,7,6);
+   grit(ctx,17,x,y,7,5,24,['#785940','#ceaa77']);
+   continue;
+  }
+  ellipse(ctx,'#c6b996',x,y,11,10);
+  ellipse(ctx,'#484d47',x,y,10,9);
+  ellipse(ctx,'#d3c8a1',x,y,4.4,3.8);
+  ellipse(ctx,'#657434',x,y,3.6,3);
+  for(const [dx,dy] of [[-1,0],[1.5,1],[1,-1.5]]){
+   ellipse(ctx,'#344a27',x+dx,y+dy,1.8,1.6);
+   ellipse(ctx,'#94a84c',x+dx-.45,y+dy-.6,1.25,1);
+  }
+ }
 }
 function motionPath(points){
  const lengths=[0];
@@ -411,13 +499,17 @@ function vehiclesFor(turn){
 function paintTraffic(time){
  trafficFrame=0;
  trafficLayers=trafficLayers.filter(({canvas})=>canvas.isConnected);
- for(const {canvas,vehicles} of trafficLayers){
+ for(const {canvas,vehicles,wind} of trafficLayers){
   const ctx=canvas.getContext('2d');
   ctx.clearRect(0,0,width,height);
+  if(wind)windFarm(ctx,reducedMotion.matches?0:time);
   for(const {path,type,variant,offset,speed,modern} of vehicles){
-   const travel=reducedMotion.matches?offset:(offset+time*.001*speed/path.length)%2;
+   // Leave room for the vehicle nose and the terminal building at both ends.
+   const margin=Math.min(path.length*.4,type==='train'?35:type==='car'?15:0);
+   const span=path.length-2*margin;
+   const travel=(offset+(reducedMotion.matches?0:time*.001*speed/span))%2;
    const reverse=travel>1;
-   const distance=(reverse?2-travel:travel)*path.length;
+   const distance=margin+(reverse?2-travel:travel)*span;
    const [x,y,angle]=pathPosition(path,distance);
    ctx.save();
    ctx.translate(x,y);
@@ -513,19 +605,19 @@ function drawMine(ctx,[x,y],index){
  ellipse(ctx,'#30342d',18,-14,3.3,2.8);ellipse(ctx,'#b2a489',18,-14,1.65,1.4);
  ctx.restore();
 }
-function damGeometry([x,y]){
+function damGeometry([x,y],wet,angle){
  // Measure both banks along the river normal rather than drawing a fixed-width bar.
- const angle=.51,dx=Math.cos(angle),dy=Math.sin(angle);
- const bank=sign=>{for(let n=1;n<=32;n++)if(!wetAt(x+dx*n*sign,y+dy*n*sign))return n+2;return 20};
+ const dx=Math.cos(angle),dy=Math.sin(angle);
+ const bank=sign=>{for(let n=1;n<=32;n++)if(!wet(x+dx*n*sign,y+dy*n*sign))return n+2;return 20};
  return {x,y,angle,left:Math.min(28,bank(-1)),right:Math.min(28,bank(1))};
 }
-function drawDam(ctx,site){
- const {x,y,angle,left,right}=damGeometry(site);
+function drawDam(ctx,site,wet=wetAt,rotation=.51){
+ const {x,y,angle,left,right}=damGeometry(site,wet,rotation);
  // Foam follows the actual downstream river mask; do not tint the surrounding land.
  for(let d=3;d<24;d+=2){
   const cx=x-Math.sin(angle)*d,cy=y+Math.cos(angle)*d;
   for(let k=-9;k<=9;k+=3){const px=cx+Math.cos(angle)*k,py=cy+Math.sin(angle)*k;
-   if(wetAt(px,py))ellipse(ctx,'#d5e5d7'+(d<10?'b0':d<17?'70':'38'),px,py,1.5,.65);
+   if(wet(px,py))ellipse(ctx,'#d5e5d7'+(d<10?'b0':d<17?'70':'38'),px,py,1.5,.65);
   }
  }
  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
@@ -599,14 +691,18 @@ function drawAirport(ctx,[x,y]){
  polygon(ctx,'#d2d4c1',[[-34,2],[-30,-1],[-25,0],[-24,2]]);
  ctx.restore();
 }
-function drawMap(canvas,pop,turn,mode){
- const ctx=canvas.getContext('2d');
+function drawMap(canvas,pop,turn,mode,structures){
+ let ctx=canvas.getContext('2d');
  if(mode==='population'){
   ctx.fillStyle='#14292c58';ctx.fillRect(0,0,width,height);
  }
+ drawFloodWater(ctx,turn,false);
  const road=roadDevelopment(turn);
  if(road)drawRoads(ctx,road.id,turn>=AIRPORT_TURN);
  if(turn>=RAIL_TURN)drawRail(ctx,turn>=HIGH_SPEED_TURN);
+ if(road)drawTermini(ctx,structures,turn,mainlandEnds);
+ ctx=structures;
+ drawLandscapeEvents(ctx,turn,false,pop);
  if(turn>=HARBOR_TURN)portSites.forEach((site,index)=>{if(site)drawPort(ctx,site,turn,index)});
  if(turn>=MINE_TURN)for(const i of MINE_TILES)drawMine(ctx,mineSites[i],i);
  if(turn>=DAM_TURN)drawDam(ctx,damSite);
@@ -619,14 +715,14 @@ function drawMap(canvas,pop,turn,mode){
   if(mode==='population')glow(ctx,x,y,n);
   const style=settlementStyle(index,turn,n);
   const wanted=(style.sprite===0?37:style.sprite===4?56:46)+(n>=150?13:n>=65?7:0);
-  if(n>=95&&sites[1])townSprite(ctx,sites[1],style.sprite,Math.round(wanted*.72));
-  if(n>=235&&sites[2])townSprite(ctx,sites[2],style.sprite,Math.round(wanted*.63));
-  townSprite(ctx,sites[0],style.sprite,wanted);
+  if(n>=95&&sites[1])townSprite(ctx,sites[1],style.sprite,Math.round(wanted*.72),turn);
+  if(n>=235&&sites[2])townSprite(ctx,sites[2],style.sprite,Math.round(wanted*.63),turn);
+  townSprite(ctx,sites[0],style.sprite,wanted,turn);
  }
  if(turn>=RAIL_TURN)for(const station of stations)drawStation(ctx,station,turn>=HIGH_SPEED_TURN);
 }
-export function settlementPoint(index,turn=-1){
- const center=townSlots(index,turn)?.[0];
+export function settlementPoint(index,turn=-1,island=false){
+ const center=island?islandPoint(index):townSlots(index,turn)?.[0];
  if(!center)return null;
  const {x,y}=cells[index];
  return [Math.round(100*(center[0]/cellW-x)),Math.round(100*(center[1]/cellH-y))];
@@ -638,17 +734,413 @@ export function paintMaps(root){
   const repaint=()=>paintMaps(root);
   spriteAtlas.addEventListener('load',repaint,{once:true});
   spriteAtlas.addEventListener('error',repaint,{once:true});
+  if(!eventAtlas.complete)eventAtlas.addEventListener('load',repaint,{once:true});
   spriteAtlas.src=spriteURL;
  }
  trafficLayers=trafficLayers.filter(({canvas})=>canvas.isConnected&&!root.contains(canvas));
  for(const canvas of canvases){
   const turn=Number(canvas.dataset.turn);
   canvas.getContext('2d').clearRect(0,0,width,height);
-  drawMap(canvas,JSON.parse(canvas.dataset.map),turn,canvas.dataset.mode);
+  const island=canvas.dataset.isles==="true";
+  const draw=island?drawIsles:drawMap;
+  const context=canvas.getContext('2d');
+  context.save();
+  context.imageSmoothingQuality='high';
+  // Keep structures above both the static road bed and the moving traffic.
   const traffic=canvas.nextElementSibling;
-  const vehicles=vehiclesFor(turn);
-  if(vehicles.length)trafficLayers.push({canvas:traffic,vehicles});
+  const structures=traffic.nextElementSibling.getContext('2d');
+  structures.clearRect(0,0,width,height);
+  structures.imageSmoothingQuality='high';
+  draw(canvas,JSON.parse(canvas.dataset.map),turn,canvas.dataset.mode,structures);
+  context.restore();
+  const vehicles=island?islandVehicles(turn):vehiclesFor(turn);
+  if(vehicles.length)trafficLayers.push({canvas:traffic,vehicles,wind:island&&turn>=20});
  }
  if(!trafficFrame)paintTraffic(performance.now());
 }
 
+
+// Surveyed in the same 1200 × 800 space as the background. Avoid river bends,
+// cliff edges and the space used by mines, the dam and the runway.
+const islandAnchors={
+ 1:[205,58],10:[167,176],11:[375,187],16:[958,195],20:[365,264],21:[476,317],
+ 29:[303,381],30:[469,382],32:[732,377],33:[895,402],34:[992,378],39:[458,505],
+ 46:[217,633],47:[326,638],53:[1112,640],60:[872,742],61:[983,738]
+};
+const islandPoint=i=>islandAnchors[i]??[(i%9+.5)*cellW,(Math.floor(i/9)+.49)*cellH];
+const islandDocks={
+ 21:{x:526,y:316,angle:0},30:{x:514,y:385,angle:0},
+ 32:{x:655,y:382,angle:Math.PI},41:{x:662,y:485,angle:Math.PI},
+ 53:{x:1159,y:636,angle:.45}
+};
+// Road, train and vehicle layers use the very same curves.
+// Both loading yards sit at the foot of the ridge, inside their mine tiles.
+const westMine=[233,216],eastMine=[982,220];
+const islandTracks=[
+ [[westMine[0]+15,westMine[1]+12],[273,232],[307,230],[344,233],[382,272],[387,340],[375,373],[353,415],[355,465],[364,516],[354,564],[337,616]],
+ [[91,383],[143,392],[213,409],[284,420],[353,415],[414,406],[502,410]],
+ [[eastMine[0]-15,eastMine[1]+11],[943,237],[910,235],[878,223],[848,212],[815,234],[793,273],[809,331],[821,377],[809,412],[816,464],[852,530],[857,578],[842,630]],
+ [[682,405],[744,398],[809,412],[871,433],[952,430],[1011,410],[1091,397],[1140,404]]
+].map(smooth);
+const islandRoads=islandTracks.map((line,index)=>offsetPath(line,index===0?-14:14));
+// Before industrialization the paths end in a narrow trail along the contour.
+const mineAccess=[
+ {road:0,split:15,pad:[256,222],trail:[[264,219],[245,230],[213,236],[194,246],[155,250]]},
+ {road:2,split:18,pad:[960,224],trail:[[935,233],[954,249],[984,257],[1010,254],[1034,261]]}
+];
+const valleyRoads=islandRoads.slice();
+for(const {road,split} of mineAccess)valleyRoads[road]=islandRoads[road].slice(split);
+function drawFoothills(ctx,turn){
+ for(const {road,split,pad,trail} of mineAccess){
+  if(turn<MINE_TURN){
+   const path=smooth([valleyRoads[road][0],...trail]);
+   drawTrail(ctx,path,4);
+  }else{
+   const spur=islandRoads[road].slice(0,split+1);
+   stroke(ctx,'#9c927a',6,spur);
+   stroke(ctx,turn>=13?'#535451':'#ac7a59',4,spur);
+   const [a,b]=pad;
+   softShadow(ctx,a,b+3,15,9);
+   ellipse(ctx,'#867660',a,b,12,7);
+   grit(ctx,road+72,a,b,12,7,50,['#ab9977','#574f43','#baa883']);
+  }
+ }
+}
+const islandEnds=[
+ terminus(islandRoads[1],islandTracks[1],0,[[74,393],[61,382],[43,380]]),
+ terminus(islandRoads[3],islandTracks[3],-1,[[1152,414],[1161,400],[1160,379]]),
+ terminus(islandRoads[0],islandTracks[0],-1,[[343,627],[323,651],[315,682]]),
+ terminus(islandRoads[2],islandTracks[2],-1,[[836,637],[846,661],[836,684]])
+];
+// Before the bridge opens each coastal road bends directly into its own quay.
+const westQuay=smooth([islandRoads[1].at(-1),[514,422],[524,412],[528,399],[528,388]]);
+const eastQuay=smooth([[647,386],[650,397],[658,410],[670,418],islandRoads[3][0]]);
+const southQuay=smooth([[802,468],[768,463],[711,476],[649,486]]);
+const ferryWest=[...islandRoads[1],...westQuay.slice(1)];
+const ferryEast=[...eastQuay.slice(0,-1),...islandRoads[3]];
+const ferryRoads=[valleyRoads[0],ferryWest,valleyRoads[2],ferryEast,southQuay];
+function drawLandings(ctx,turn){
+ if(turn<HARBOR_TURN){
+  drawTrail(ctx,westQuay,4);
+  drawTrail(ctx,[...eastQuay].reverse(),4);
+  return;
+ }
+ // Small craft lie alongside the pier, away from the main shipping lane.
+ for(const [x,y,angle] of [[551,392,.21],[625,375,-.18]]){
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+  const motor=turn>=13;
+  ctx.scale(motor?1:.76,motor?1:.76);
+  ellipse(ctx,'#092733a8',1,2,6,14);
+  polygon(ctx,'#eedab1',[[-5,10],[-5,-6],[0,-14],[5,-6],[5,10],[0,12]]);
+  polygon(ctx,motor?'#426472':'#804b2e',[[-4,9],[-4,-6],[0,-11],[4,-6],[4,9]]);
+  if(motor){
+   stroke(ctx,'#f7f2d7',6,[[0,-4],[0,5]]);
+   stroke(ctx,'#bd5636',4,[[0,-2],[0,3]]);
+  }else for(const dy of [-4,1,6])stroke(ctx,'#ce9f64',1.2,[[-4,dy],[4,dy]]);
+  ctx.restore();
+ }
+}
+const islandRailBridges=islandTracks.flatMap(line=>bridgeSpans(line,islandWet));
+// Both spurs share a sampled point on the carriageway, including after offsetting.
+const eastJunction=islandRoads[3].reduce((a,b)=>Math.abs(b[0]-1048)<Math.abs(a[0]-1048)?b:a);
+const airportLink=smooth([[891,375],[925,371],[961,349],[1005,343],[1037,358],[1046,385],eastJunction]);
+const oilLink=smooth([eastJunction,[1042,450],[980,475],[948,514],[960,553],[1017,590],[1095,614],[1166,639]]);
+function drawEastJunction(ctx,turn){
+ const [x,y]=eastJunction;
+ const highway=roadDevelopment(turn).id==='highway';
+ const r=highway?6.6:4.6;
+ // Keep the crossing clear of overlapping stripes, with stop lines on the side roads.
+ ellipse(ctx,highway?'#414846':'#4e5149',x,y,r,r);
+ if(highway){
+  const main=islandRoads[3],i=main.indexOf(eastJunction);
+  dashed(ctx,'#dcbd82',.8,main.slice(i-2,i+3),[2,3]);
+ }
+ for(const side of turn>=AIRPORT_TURN?[-1,1]:[1]){
+  const stop=y+side*(r+2);
+  stroke(ctx,'#eee1be',1,[[x-3*side,stop],[x,stop]]);
+ }
+}
+const crossing=smooth([islandRoads[1].at(-1),[546,425],[621,425],[659,422],islandRoads[3][0]]);
+// Use the same continuous centerlines for paint and motion. Omit duplicate
+// endpoints so interpolation never encounters a zero-length segment.
+const joinShores=(routes,span)=>[...routes[1],...span.slice(1,-1),...routes[3]];
+const straitRoad=joinShores(islandRoads,crossing);
+const islandApproachBridges=[islandRoads[1],islandRoads[3]].flatMap(path=>bridgeSpans(path,islandWet));
+const railDeck=offsetPath(crossing,-14);
+const straitRail=joinShores(islandTracks,railDeck);
+const connectedTracks=[islandTracks[0],straitRail,islandTracks[2]];
+const connectedRoads=[valleyRoads[0],straitRoad,valleyRoads[2]];
+// Place the platforms inland from the quays, clear of the dock sheds and
+// the parallel carriageway. Targets snap to the actual railway centerline.
+const stationTargets={
+ 20:[388,319,1],29:[354,450,1],30:[414,406,-1],
+ 32:[784,405,-1],33:[842,425,-1],24:[814,235,-1]
+};
+const islandStations=isles.stations.map(i=>{
+ const [x,y,side]=stationTargets[i];
+ return stationSite(i,islandTracks,islandWet,islandPoint(i),58,[x,y],side);
+}).filter(Boolean);
+function islandVehicles(turn){
+ const list=[];
+ const add=(points,type,speed,modern=false)=>list.push({path:motionPath(points),type,speed,modern,variant:list.length%3,offset:points===straitRail?.47:.21+list.length*.13});
+ if(turn>=HARBOR_TURN&&turn!==18){
+  const north=[[593,49],[578,174],[597,278],[583,354]];
+  const south=[[605,474],[585,550],[551,617],[500,715],[520,771]];
+  for(const path of turn<isles.bridgeTurn?[[...north,...south]]:[north,south])add(smooth(path),'boat',36,turn>=CONTAINER_TURN);
+ }
+ if(turn>=RAIL_TURN)for(const route of turn>=HIGH_SPEED_TURN?connectedTracks:islandTracks)add(route,'train',turn>=HIGH_SPEED_TURN?85:44,turn>=HIGH_SPEED_TURN);
+ if(turn>=13){
+  for(const route of [islandRoads[0],islandRoads[2],oilLink])add(route,'car',60);
+  if(turn>=isles.bridgeTurn){
+   add(straitRoad,'car',65);
+   add(straitRoad,'car',76);
+  }else for(const route of [ferryWest,ferryEast])add(route,'car',60);
+ }
+ if(turn>=AIRPORT_TURN)add(airportLink,'car',52);
+
+ return list;
+}
+function drawCrossing(ctx,express){
+ const deck=crossing.slice(4,-4);
+ stroke(ctx,'#001e32aa',15,deck.map(([x,y])=>[x+3,y+7]));
+ for(const line of express?[deck,railDeck.slice(4,-4)]:[deck]){
+  stroke(ctx,'#522a20',express?15:11,line);
+  stroke(ctx,express?'#dc9763':'#bc8863',express?13:9,line);
+ }
+}
+function drawSuspension(ctx,express,front){
+ const line=offsetPath(!front&&express?railDeck:crossing,(front?1:-1)*(express?6.6:4.9));
+ const start=517,left=559,right=620,end=668,height=express?51:39;
+ const cable=[];
+ for(const [x,y] of line){
+  if(x<start||x>end)continue;
+  const t=(x-left)/(right-left);
+  const lift=height*(x<left?(x-start)/(left-start):x>right?(end-x)/(end-right):.23+.77*(2*t-1)**2);
+  if(cable.length%3===0)stroke(ctx,'#ffe1a8b0',.85,[[x,y-lift],[x,y]]);
+  cable.push([x,y-lift]);
+ }
+ for(const tower of [left,right]){
+  const [x,y]=line.reduce((a,b)=>Math.abs(a[0]-tower)<Math.abs(b[0]-tower)?a:b);
+  stroke(ctx,'#431b14',5.6,[[x,y+2],[x,y-height]]);
+  stroke(ctx,'#c84b28',4,[[x,y+2],[x,y-height]]);
+  stroke(ctx,'#ffc48e',1,[[x-1,y],[x-1,y-height]]);
+  if(express)ellipse(ctx,'#ffebac',x,y-height,1.7,1.6);
+ }
+ stroke(ctx,'#792e1b',2.5,cable);stroke(ctx,'#f7b476',1.1,cable);
+}
+// Footings follow the shallow western and eastern shelves, independently
+// of the map grid. Include a still version in the saved expedition report.
+function windFarm(ctx,time){
+ for(const [x,y,scale] of [[14,419,.68],[20,456,.85],[1188,386,.65],[1186,440,.75],[1185,518,.8]]){
+  ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+  ellipse(ctx,'#a5e4e7aa',0,0,6,2);
+  ellipse(ctx,'#35515a',0,-1,3,1.8);
+  polygon(ctx,'#e8ddc4',[[-2,-1],[-1,-32],[1,-32],[2,-1]]);
+  stroke(ctx,'#6d7780',1,[[1,-31],[2,-2]]);
+  stroke(ctx,'#e29a35',3,[[0,-2],[0,-6]]);
+  ctx.translate(0,-32);ctx.rotate(time*.0012+x);
+  for(let i=0;i<3;i++){
+   polygon(ctx,'#f9f8eb',[[0,0],[-1.4,-5],[0,-16],[1,-5]]);
+   ctx.rotate(2*Math.PI/3);
+  }
+  ellipse(ctx,'#bb542d',0,0,1.6,1.6);
+  ctx.restore();
+ }
+}
+function drawIsles(canvas,pop,turn,mode,structures){
+ let ctx=canvas.getContext('2d');
+ if(mode==='population'){ctx.fillStyle='#14292c66';ctx.fillRect(0,0,width,height)}
+ drawFloodWater(ctx,turn,true);
+ const stage=roadDevelopment(turn);
+ const open=turn>=isles.bridgeTurn,express=turn>=HIGH_SPEED_TURN;
+ if(open){
+  drawCrossing(ctx,express);
+  drawSuspension(ctx,express,false);
+ }
+ const coastalRoads=open?[...connectedRoads,westQuay,eastQuay,southQuay]:turn>=HARBOR_TURN?ferryRoads:valleyRoads;
+ if(stage&&!open)drawLandings(ctx,turn);
+ if(stage)drawRoads(ctx,stage.id,false,[...coastalRoads,...(turn>=13?[oilLink]:[]),...(turn>=AIRPORT_TURN?[airportLink]:[])]);
+ if(turn>=13)drawEastJunction(ctx,turn);
+ if(stage)drawFoothills(ctx,turn);
+ if(turn>=RAIL_TURN)drawRail(ctx,express,express?connectedTracks:islandTracks,islandRailBridges);
+ if(stage)drawTermini(ctx,structures,turn,islandEnds);
+ if(open)drawSuspension(structures,express,true);
+ if(turn>=RAIL_TURN&&!express){
+  for(const [x,y] of [islandTracks[1].at(-1),islandTracks[3][0]])smallShed(structures,x,y-3,.72,'#916343');
+ }
+ ctx=structures;
+ drawLandscapeEvents(ctx,turn,true,pop);
+ if(turn>=HARBOR_TURN)for(const i of isles.ports)drawPort(ctx,islandDocks[i],turn,i,islandWet,isles.isLowCoast);
+ if(turn>=MINE_TURN){
+  drawMine(ctx,westMine,10);drawMine(ctx,eastMine,16);
+ }
+ if(turn>=DAM_TURN)drawDam(ctx,[309,261],islandWet,-.09);
+ if(turn>=AIRPORT_TURN)drawAirport(ctx,[897,353]);
+ for(const [i,n] of pop.entries()){
+  if(!n)continue;
+  const center=islandPoint(i);
+  if(mode==='population')glow(ctx,...center,n);
+  const style=isles.settlementStyle(i,turn,n);
+  townSprite(ctx,center,style.sprite,n>100?58:46,turn,true);
+ }
+ if(turn>=20&&canvas.closest('[data-report]'))windFarm(ctx,0);
+ if(turn>=RAIL_TURN)for(const station of islandStations)drawStation(ctx,station,turn>=HIGH_SPEED_TURN);
+}
+
+// Center lines are traced from the two paintings. Flooding uses a distance
+// field around these bends, so the river widens continuously across tile edges.
+const rivers=[
+ [[620,223],[636,237],[679,272],[674,292],[619,317],[577,339],[569,362],[596,401],[619,453],[631,488],[616,520],[582,558],[540,592],[482,619],[453,638],[445,667],[447,703],[419,743]],
+ [[325,106],[356,142],[345,169],[305,215],[308,258],[311,296],[333,316],[375,315],[421,282],[492,279],[548,299]]
+].map(smooth);
+const waterLayers=new Map();
+// Continuous, seeded variation keeps shorelines stable across re-renders.
+function grain(x,y){
+ const a=Math.floor(x),b=Math.floor(y);
+ const sample=(i,j)=>{
+  let h=Math.imul(i,374761393)+Math.imul(j,668265263);
+  h=Math.imul(h^(h>>>13),1274126177);
+  return ((h^(h>>>16))>>>0)/4294967296;
+ };
+ const mix=(a,b,t)=>a+(b-a)*t*t*(3-2*t);
+ return mix(mix(sample(a,b),sample(a+1,b),x-a),mix(sample(a,b+1),sample(a+1,b+1),x-a),y-b);
+}
+function openWater(wet,x,y){
+ for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[.7,.7],[-.7,.7],[.7,-.7],[-.7,-.7]]){
+  if(wet(x+dx*5,y+dy*5)&&wet(x+dx*11,y+dy*11)&&wet(x+dx*25,y+dy*25))return true;
+ }
+ return false;
+}
+function floodLayer(island,turn){
+ const key=Number(island)*24+turn;
+ if(waterLayers.has(key))return waterLayers.get(key).layer;
+ const layer=document.createElement('canvas');
+ layer.width=width;layer.height=height;
+ const g=layer.getContext('2d');
+ const pixels=g.createImageData(width,height);
+ const banks=new Float32Array(width*height);
+ const wet=island?islandWet:wetAt;
+ const mark=(cx,cy,r)=>{
+  for(let y=Math.max(0,Math.floor(cy-r));y<=Math.min(height-1,cy+r);y++){
+   for(let x=Math.max(0,Math.floor(cx-r));x<=Math.min(width-1,cx+r);x++){
+    const k=y*width+x;
+    banks[k]=Math.max(banks[k],1-((x-cx)**2+(y-cy)**2)/(r*r));
+   }
+  }
+ };
+ if(turn===2||turn===14){
+  for(const [x,y] of rivers[+island]){
+   if(turn===14&&(y<565||y>665))continue;
+   const span=turn===14?45:island?Math.min(52,(y-80)*.42,Math.max(12,(480-x)*.6)):Math.min(55,(y-180)*.45,(770-y)*.5);
+   mark(x,y,span+4*Math.sin(y*.076));
+  }
+ }else{
+  const land=island?isles.cells:cells;
+  const low=island?isles.isLowCoast:isLowCoast;
+  for(let y=3;y<height-3;y+=3)for(let x=3;x<width-3;x+=3){
+   if(wet(x,y)||!(wet(x-4,y)||wet(x+4,y)||wet(x,y-4)||wet(x,y+4)))continue;
+   const i=Math.floor(y/cellH)*9+Math.floor(x/cellW);
+   if(land[i].kind!=='C'||(turn===18&&island&&land[i].x<5))continue;
+   if(turn!==18&&!low(i))continue;
+   if(!openWater(wet,x,y))continue;
+   mark(x,y,turn===21?22:low(i)?55:26);
+  }
+ }
+ for(let k=0;k<banks.length;k++){
+  if(!banks[k])continue;
+  const x=k%width,y=Math.floor(k/width);
+  const coast=turn!==2&&turn!==14;
+  if(coast&&wet(x,y))continue;
+  const wide=grain(x/23,y/19),rough=grain(x/6,y/5),fine=grain(x/2,y/2);
+  const depth=banks[k]+.48*(wide-.5)+.26*(rough-.5)+.16*(fine-.5);
+  if(depth<.1)continue;
+  const ripples=grain(x/9,y/1.6+rough*2);
+  const foam=depth<.29&&fine>.47||ripples>.87;
+  const light=(foam?83:0)+49*(ripples-.5)+22*(fine-.5);
+  const p=k*4;
+  pixels.data[p]=39+light+34*(1-depth);
+  pixels.data[p+1]=133+light;
+  pixels.data[p+2]=148+light;
+  pixels.data[p+3]=Math.min(1,(depth-.1)*4)*(foam?170:108+depth*76);
+ }
+ g.putImageData(pixels,0,0);
+ const alpha=new Uint8Array(banks.length);
+ for(let i=0;i<alpha.length;i++)alpha[i]=pixels.data[4*i+3];
+ waterLayers.set(key,{layer,alpha});
+ if(waterLayers.size>3)waterLayers.delete(waterLayers.keys().next().value);
+ return layer;
+}
+
+// Only small, grounded objects are used on the board. Each row specifies
+// first and last resolved turns, atlas slot, terrain anchor and world width.
+const arkaProperties=[
+ [0,11,8,329,280,39],[0,11,8,475,443,37],[1,13,9,595,435,32],
+ [2,2,5,366,516,34],[3,10,11,668,334,32],[5,5,10,510,283,26],
+ [6,9,11,522,621,30],[7,11,27,297,456,36],[9,9,5,353,298,38],
+ [10,23,12,759,323,46],[11,23,30,640,395,32],[12,16,14,440,418,34],
+ [13,23,15,914,527,44],[13,23,15,836,588,38],[15,23,17,1069,258,37],
+ [17,23,35,743,485,37],[18,18,5,503,449,31],[20,23,20,973,514,47],
+ [20,23,23,306,507,36],[22,23,22,650,706,40],[23,23,35,544,481,32]
+];
+const islandProperties=[
+ [0,11,8,161,317,38],[0,11,8,336,483,42],[1,13,9,316,217,29],
+ [1,11,24,379,366,34],[2,2,5,212,485,35],[3,10,11,380,403,28],
+ [5,5,10,846,510,25],[6,14,26,215,680,38],[6,14,26,871,705,38],
+ [7,19,27,867,580,38],[8,14,29,676,487,34],[10,23,12,490,452,45],
+ [11,23,30,838,310,33],[12,16,14,265,372,30],[13,23,15,1044,514,42],
+ [13,23,15,966,634,42],[14,23,12,280,280,30],[15,23,17,1153,605,35],
+ [16,23,35,947,391,36],[19,23,31,814,541,34],[20,23,12,861,271,37],[22,23,22,1136,576,41],
+ [22,23,35,801,588,36]
+];
+function miniature(ctx,id,x,y,size){
+ if(!eventAtlas.naturalWidth)return;
+ const unit=eventAtlas.naturalWidth/4;
+ ctx.save();
+ ctx.imageSmoothingQuality='high';
+ softShadow(ctx,x+size*.08,y+size*.28,size*.58,size*.22);
+ ctx.drawImage(eventAtlas,id%4*unit+1,Math.floor(id/4)*unit+1,unit-2,unit-2,x-size/2,y-size/2,size,size);
+ ctx.restore();
+}
+const riverFloodAt=(turn,island)=>turn===2||(!island&&turn===14);
+function drawFloodWater(ctx,turn,island){
+ const coastal=turn===18||turn===23||(!island&&turn===21);
+ if(riverFloodAt(turn,island)||coastal)ctx.drawImage(floodLayer(island,turn),0,0);
+}
+function drawLandscapeEvents(ctx,turn,island,pop){
+ if(turn<0)return;
+ const riverFlood=riverFloodAt(turn,island);
+ if(riverFlood){
+  const roofs=turn===14?[[508,605],[477,632]]:island?[[330,196],[283,239],[353,296]]:[[653,272],[584,334],[603,447],[615,478],[523,590],[477,633]];
+  for(const [x,y] of roofs){
+   building(ctx,x,y,.78,'#945031');
+   stroke(ctx,'#7ac3bf',3,[[x-10,y+2],[x+8,y+2]]);
+   stroke(ctx,'#fffbd1',1,[[x-8,y+1],[x+4,y+1]]);
+  }
+ }
+ if(turn===5||turn===21){
+  const dry=island?[[1024,546],[970,604]]:[[908,476],[876,561],[996,529]];
+  for(const [x,y] of dry)miniature(ctx,1,x,y,43);
+ }
+ if(turn===9){
+  const [x,y]=island?[205,46]:[529,105];
+  const smoke=ctx.createRadialGradient(x,y,2,x,y,78);
+  smoke.addColorStop(0,'#ff6920e0');smoke.addColorStop(.54,'#51363396');smoke.addColorStop(1,'#21191700');
+  ellipse(ctx,smoke,x,y,78,68);
+  for(const dir of [-1,1]){
+   const lava=Array.from({length:60},(_,n)=>[x+dir*(n*.55+Math.sin(n*.28)*3+grain(n*.42,dir)*3),y+n]);
+   stroke(ctx,'#672914b8',4,lava);stroke(ctx,'#ff7327',1.7,lava.slice(0,52));stroke(ctx,'#ffe18a',.7,lava.slice(0,42));
+  }
+  miniature(ctx,2,x,y-3,80);
+ }
+ if(!island&&turn===15){
+  for(const [x,y] of [[1057,675],[1090,658],[1022,688]])miniature(ctx,6,x,y,40);
+ }
+ for(const [start,end,id,x,y,size] of island?islandProperties:arkaProperties){
+  if(turn<start||turn>end)continue;
+  const i=Math.floor(x/cellW)+Math.floor(y/cellH)*9;
+  const town=island?islandPoint(i):townSlots(i,turn)?.[0];
+  if(pop[i]&&town&&Math.hypot(town[0]-x,town[1]-y)<size*.5+20)continue;
+  if(riverFlood&&id===9)continue;
+  miniature(ctx,id,x,y,size);
+ }
+}

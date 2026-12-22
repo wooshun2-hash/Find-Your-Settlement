@@ -12,6 +12,7 @@ const files={
  '/i18n.mjs':['text/javascript; charset=utf-8','public/i18n.mjs'],
  '/cartography.mjs':['text/javascript; charset=utf-8','public/cartography.mjs'],
  '/terrain-mask.mjs':['text/javascript; charset=utf-8','public/terrain-mask.mjs'],
+ '/isles.mjs':['text/javascript; charset=utf-8','isles.mjs'],
  '/rules.mjs':['text/javascript; charset=utf-8','rules.mjs']
 };
 const assets={};
@@ -19,7 +20,7 @@ for(const [url,[type,file]] of Object.entries(files)){
  assets[url]=[type,await readFile(file,'utf8')];
  await copyFile(file,'dist/public'+url);
 }
-const pictures={'continent.jpg':'image/jpeg','playfield.jpg':'image/jpeg','settlements.png':'image/png','world-density.png':'image/png','korea-density.png':'image/png'};
+const pictures={'events.webp':'image/webp','regions.jpg':'image/jpeg','isles.jpg':'image/jpeg','continent.jpg':'image/jpeg','playfield.jpg':'image/jpeg','settlements.png':'image/png','world-density.png':'image/png','korea-density.png':'image/png'};
 let program='export const assets='+JSON.stringify(assets)+';\n';
 for(const [file,type] of Object.entries(pictures)){
  const data=(await readFile('public/'+file)).toString('base64');
@@ -27,6 +28,7 @@ for(const [file,type] of Object.entries(pictures)){
  program+='assets['+JSON.stringify('/'+file)+']=['+JSON.stringify(type)+',Uint8Array.from(atob('+JSON.stringify(data)+'),char=>char.charCodeAt(0))];\n';
 }
 await writeFile('dist/server/assets.mjs',program);
+await copyFile('isles.mjs','dist/server/isles.mjs');
 await copyFile('rules.mjs','dist/server/rules.mjs');
 await copyFile('server.mjs','dist/server/game.mjs');
 await copyFile('worker.mjs','dist/server/index.js');

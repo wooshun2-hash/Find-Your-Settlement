@@ -234,25 +234,6 @@ export function settlementStyle(index,turn,count){
  if(turn>=2)return {sprite:1,tone:'farm',title:count>=100?'농경 중심지':'농경 마을'};
  return {sprite:0,tone:'camp',title:'초기 정착지'};
 }
-export function resolve(pop,allocation,t,eventCount=Infinity){
- const base=pop.map((n,i)=>n+allocation[i]);
- const inhabited=base.flatMap((n,i)=>n>0?[[i,details(i,t,eventCount)]]:[]);
- const targets=inhabited.filter(([,d])=>d.rate>0).map(([id])=>id);
- const coastalMigration=primaryTurn(t,eventCount)>=SEA_LEVEL_TURN;
- const next=base.slice();
- for(const [i,{rate,capacity}] of inhabited){
-  if(rate>=0)next[i]+=Math.round(base[i]*rate*Math.max(0,1-base[i]/capacity));
-  else{
-   const leaving=Math.min(base[i],Math.max(1,Math.round(-base[i]*rate)));
-   next[i]-=leaving;
-   const destinations=coastalMigration&&features[i].coast?inlandRefuges(i,t,eventCount):targets;
-   destinations.forEach((destination,j)=>{
-    next[destination]+=Math.floor(leaving/destinations.length)+(j<leaving%destinations.length?1:0);
-   });
-  }
- }
- return next;
-}
 function inlandRefuges(origin,turn,eventCount){
  const {x,y}=cells[origin];
  return cells.flatMap((cell,id)=>{
@@ -260,46 +241,73 @@ function inlandRefuges(origin,turn,eventCount){
   return [[id,Math.abs(cell.x-x)+Math.abs(cell.y-y)]];
  }).sort((a,b)=>a[1]-b[1]).slice(0,2).map(([id])=>id);
 }
-export function eventPopulationChanges(pop,allocation,turn){
- const baseline=resolve(pop,allocation,turn,0);
- let result=baseline;
- const changes=turnEvents(turn).map((_,i)=>{
-  const next=resolve(pop,allocation,turn,i+1);
-  const byTile=next.map((count,index)=>count-result[index]);
-  result=next;
-  return {byTile,total:sum(byTile)};
- });
- return {baseline,result,changes};
-}
-export function allocationOkay(a,t){
- return Array.isArray(a)&&a.length===cells.length&&a.every((n,i)=>Number.isInteger(n)&&n>=0&&n<=grant(t)&&(cells[i].kind!=='O'||n===0))&&sum(a)===grant(t);
-}
+// Each room uses its own immutable geography and event rules.
+export function simulation({cells,details,turnEvents,migration}){
+ function resolve(pop,allocation,t,eventCount=Infinity){
+  const base=pop.map((n,i)=>n+allocation[i]);
+  const inhabited=base.flatMap((n,i)=>n>0?[[i,details(i,t,eventCount)]]:[]);
+  const targets=inhabited.filter(([,d])=>d.rate>0).map(([id])=>id);
 
-// How the events of one resolved turn changed a single tile, event by event (for the inspector and map badges).
-const GAUGES=['water','transit','jobs'];
-function diff(after,before){
- const change={};
- for(const key of GAUGES)if(after[key]!==before[key])change[key]=after[key]-before[key];
- if(after.capacity!==before.capacity)change.capacity=after.capacity-before.capacity;
- if(Math.abs(after.rate-before.rate)>=.005)change.rate=after.rate-before.rate;
- return change;
+  const next=base.slice();
+  for(const [i,{rate,capacity}] of inhabited){
+   if(rate>=0)next[i]+=Math.round(base[i]*rate*Math.max(0,1-base[i]/capacity));
+   else{
+    const leaving=Math.min(base[i],Math.max(1,Math.round(-base[i]*rate)));
+    next[i]-=leaving;
+    const destinations=migration(i,t,eventCount,targets);
+    destinations.forEach((destination,j)=>{
+     next[destination]+=Math.floor(leaving/destinations.length)+(j<leaving%destinations.length?1:0);
+    });
+   }
+  }
+  return next;
+ }
+ function eventPopulationChanges(pop,allocation,turn){
+  const baseline=resolve(pop,allocation,turn,0);
+  let result=baseline;
+  const changes=turnEvents(turn).map((_,i)=>{
+   const next=resolve(pop,allocation,turn,i+1);
+   const byTile=next.map((count,index)=>count-result[index]);
+   result=next;
+   return {byTile,total:sum(byTile)};
+  });
+  return {baseline,result,changes};
+ }
+ function allocationOkay(a,t){
+  return Array.isArray(a)&&a.length===cells.length&&a.every((n,i)=>Number.isInteger(n)&&n>=0&&n<=grant(t)&&(cells[i].kind!=='O'||n===0))&&sum(a)===grant(t);
+ }
+
+ // How the events of one resolved turn changed a single tile, event by event (for the inspector and map badges).
+ const GAUGES=['water','transit','jobs'];
+ function diff(after,before){
+  const change={};
+  for(const key of GAUGES)if(after[key]!==before[key])change[key]=after[key]-before[key];
+  if(after.capacity!==before.capacity)change.capacity=after.capacity-before.capacity;
+  if(Math.abs(after.rate-before.rate)>=.005)change.rate=after.rate-before.rate;
+  return change;
+ }
+ function tileEventEffects(i,turn){
+  if(cells[i].kind==='O'||turn<0)return null;
+  const events=turnEvents(turn);
+  const effects=[];
+  let before=details(i,turn,0);
+  events.forEach((event,index)=>{
+   const after=details(i,turn,index+1);
+   const change=diff(after,before);
+   if(Object.keys(change).length)effects.push({index,title:event.title,icon:event.icon,...(event.en?{en:event.en}:{}),change});
+   before=after;
+  });
+  const previous=turn>0?details(i,turn-1,Infinity):null;
+  const start=details(i,turn,0);
+  const recovery=previous?diff(start,previous):{};
+  delete recovery.rate;
+  const final=details(i,turn,Infinity);
+  const total=previous?diff(final,previous):{};
+  return {effects,recovery:Object.keys(recovery).length?recovery:null,total};
+ }
+ return {resolve,eventPopulationChanges,allocationOkay,tileEventEffects}
 }
-export function tileEventEffects(i,turn){
- if(cells[i].kind==='O'||turn<0)return null;
- const events=turnEvents(turn);
- const effects=[];
- let before=details(i,turn,0);
- events.forEach((event,index)=>{
-  const after=details(i,turn,index+1);
-  const change=diff(after,before);
-  if(Object.keys(change).length)effects.push({index,title:event.title,icon:event.icon,...(event.en?{en:event.en}:{}),change});
-  before=after;
- });
- const previous=turn>0?details(i,turn-1,Infinity):null;
- const start=details(i,turn,0);
- const recovery=previous?diff(start,previous):{};
- delete recovery.rate;
- const final=details(i,turn,Infinity);
- const total=previous?diff(final,previous):{};
- return {effects,recovery:Object.keys(recovery).length?recovery:null,total};
-}
+export const {resolve,eventPopulationChanges,allocationOkay,tileEventEffects}=simulation({
+ cells,details,turnEvents,
+ migration:(i,t,count,targets)=>primaryTurn(t,count)>=SEA_LEVEL_TURN&&features[i].coast?inlandRefuges(i,t,count):targets
+});

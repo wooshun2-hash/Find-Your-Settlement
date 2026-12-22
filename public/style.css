@@ -1256,12 +1256,13 @@ body:has(#app[data-screen="play"]) #notice{bottom:80px}
 
 /* Disaster markers on the map */
 .hazard{
- position:absolute;left:clamp(16%,var(--hazard-x,50%),84%);top:clamp(14%,var(--hazard-y,50%),70%);translate:-50% -115%;z-index:2;display:grid;place-items:center;
- width:clamp(18px,2.3vw,26px);height:clamp(18px,2.3vw,26px);border-radius:50%;
- font-size:clamp(.66rem,1.1vw,.86rem);line-height:1;pointer-events:none;
+ position:absolute;right:6%;top:6%;z-index:2;display:grid;place-items:center;
+ width:clamp(14px,1.9cqw,21px);height:clamp(14px,1.9cqw,21px);border-radius:50%;
+ font-size:clamp(.56rem,1.2cqw,.75rem);line-height:1;pointer-events:none;
  background:rgba(60,12,6,.78);box-shadow:0 0 0 2px #ff8f7a,0 2px 8px rgba(0,0,0,.5);
  animation:hazardPulse 2.4s ease-in-out infinite
 }
+.tile.has-draft .hazard{top:auto;bottom:6%}
 @keyframes hazardPulse{50%{box-shadow:0 0 0 2px #ff8f7a,0 0 0 6px rgba(255,143,122,.22),0 2px 8px rgba(0,0,0,.5)}}
 
 /* Last events strip on the map */
@@ -1356,3 +1357,49 @@ body:has(#app[data-screen="play"]) #notice{bottom:80px}
  .briefing-card{max-height:calc(100% - 24px)}
  .gauge{grid-template-columns:4.2em minmax(0,1fr) 2.6em 1.9em;padding:6px 8px;gap:6px}
 }
+
+.map.isles{background:#13475a}
+.map-picker{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0;margin:0 0 12px;border:0;min-width:0}
+.map-picker legend{font-weight:800;margin-bottom:8px}
+.map-picker label{display:flex;gap:8px;align-items:center;padding:12px;border:1px solid #c9c6b6;border-radius:12px;cursor:pointer}
+.map-picker label:has(:checked){background:#e0f1e6;border-color:#227264;box-shadow:inset 0 0 0 1px #227264;color:#154e42}
+.map-picker input{width:16px;height:16px;accent-color:#227264;flex-shrink:0}
+.map-picker span{font-size:12px;line-height:1.5}
+.map-picker b{display:block;font-size:15px}
+.map-picker span{flex:1;min-width:0}
+.map-sample{display:block;width:100%;height:clamp(56px,10vh,100px);object-fit:cover;border-radius:7px;margin:0 0 7px}
+i.map-sample{background:url('/playfield.jpg') center/cover}
+
+/* The two maps use the same world coordinates on the board and in exported reports. */
+.map.isles,i.map-sample.isles{background-image:url('/isles.jpg')}
+.map.isles{background-size:100% 100%}
+.landscape{
+ position:absolute;inset:0;z-index:-1;overflow:hidden;
+ mask-image:linear-gradient(90deg,transparent 1%,#0003 25%,#000d 65%,#000)
+}
+.landscape:before{content:"";position:absolute;width:100%;aspect-ratio:1;top:50%;transform:translateY(-50%);background:url('/regions.jpg') var(--view) / 300% 200% no-repeat}
+.terrain-M{--view:0% 0%}.terrain-F{--view:50% 0%}.terrain-H{--view:100% 0%}
+.terrain-R{--view:0% 100%}.terrain-C{--view:50% 100%}.terrain-D{--view:100% 100%}
+.map-window .site-head{isolation:isolate;min-height:86px;text-shadow:0 1px 5px #000}
+.map-window .site-meta{color:#f0f7ef}
+.map-window .site-head h2{font-size:1.35rem}
+#round-result .round-events li{grid-template-columns:76px minmax(0,1fr);align-items:center}
+#round-result .round-events.with-changes li{grid-template-columns:76px minmax(0,1fr) auto}
+#round-result .round-event-icon{width:76px;height:76px;background:radial-gradient(#b2dbdc21,transparent 73%);border:none;font-size:2rem}
+.event-art{display:block;width:100%;height:100%;background:url('/events.webp') no-repeat;background-size:400% 900%;filter:drop-shadow(0 4px 4px #03161da8)}
+.needle{width:18px;height:24px;background:conic-gradient(from 0deg,#b4792c 25%,#8aaba8 0 50%,#fff6d8 0 75%,#ffdc85 0);clip-path:polygon(50% 0,68% 42%,100% 50%,68% 58%,50% 100%,32% 58%,0 50%,32% 42%)}
+.compass{gap:2px}
+.map{container-type:inline-size}
+.pop.map-pin{top:clamp(10%,var(--settlement-y),70%);translate:-50% clamp(5px,1.9cqw,23px)}
+.sel-frame{filter:drop-shadow(0 1px 2px #000)}
+@media(max-width:680px){
+ .map-window .site-head{min-height:65px}
+ .needle{height:17px;width:13px}
+ #round-result .round-events li,#round-result .round-events.with-changes li{grid-template-columns:54px minmax(0,1fr)}
+ #round-result .round-event-icon{width:54px;height:54px}
+ .round-event-change{grid-column:1/-1;display:flex;justify-content:space-between;border:0;padding:0}
+ .round-event-change>div{gap:4px}
+}
+
+/* Reserve the east-west transport corridor below both port towns. */
+.map.isles .pop.port-pin{translate:-50% calc(-100% - 1.8cqw)}
