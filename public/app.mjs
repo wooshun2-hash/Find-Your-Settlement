@@ -223,8 +223,8 @@ function mapSurface(turn,pop,draft,interactive,badges=false){
    if(kind==='O')return '<div class="water-tile" aria-hidden="true"></div>';
    const active=interactive&&i===selected;
    const point=pop[i]?settlementPoint(i,turn):null;
-   const position=point?'style="--settlement-x:'+point[0]+'%;--settlement-y:'+point[1]+'%;"':'';
-   const counts=(pop[i]?'<b class="pop '+(point?'map-pin':'')+(islands&&isles.bridge.includes(i)?' port-pin':'')+'" '+position+'>'+number(pop[i])+'</b>':'')
+   const position=point?'style="--settlement-x:'+point[0]+'%;--settlement-y:'+point[1]+'%;--digits:'+number(pop[i]).length+';"':'';
+   const counts=(pop[i]?'<b class="pop '+(point?'map-pin':'')+(islands&&(i===21||isles.bridge.includes(i))?' port-pin':'')+'" '+position+'>'+number(pop[i])+'</b>':'')
        +(draft[i]?'<b class="planned">+'+draft[i]+'</b>':'');
    const appearance=settlementStyle(i,turn,pop[i]);
    const label=coord(i)+' '+nameAt(i)+(landform!==kind?', '+terrainName(cell):'')+L(', 인구 '+pop[i]+'명',', Pop. '+pop[i])+(appearance?', '+appearance.title:'')

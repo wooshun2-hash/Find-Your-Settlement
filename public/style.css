@@ -312,7 +312,7 @@ h1,h2,h3,p{margin:0}
  color:#fff3d2;border:1px solid rgba(239,201,120,.72);
  box-shadow:0 2px 8px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,244,209,.25)
 }
-.pop.map-pin{right:auto;bottom:auto;left:clamp(14%,var(--settlement-x),84%);top:clamp(8%,var(--settlement-y),78%);translate:-50% 8px}
+
 .planned{
  background:linear-gradient(180deg,#ffe596,#e9b142);color:#221909;
  border:1px solid #fff3c7;bottom:auto;top:5px;right:5px;
@@ -1390,7 +1390,7 @@ i.map-sample{background:url('/playfield.jpg') center/cover}
 .needle{width:18px;height:24px;background:conic-gradient(from 0deg,#b4792c 25%,#8aaba8 0 50%,#fff6d8 0 75%,#ffdc85 0);clip-path:polygon(50% 0,68% 42%,100% 50%,68% 58%,50% 100%,32% 58%,0 50%,32% 42%)}
 .compass{gap:2px}
 .map{container-type:inline-size}
-.pop.map-pin{top:clamp(10%,var(--settlement-y),70%);translate:-50% clamp(5px,1.9cqw,23px)}
+
 .sel-frame{filter:drop-shadow(0 1px 2px #000)}
 @media(max-width:680px){
  .map-window .site-head{min-height:65px}
@@ -1401,8 +1401,22 @@ i.map-sample{background:url('/playfield.jpg') center/cover}
  .round-event-change>div{gap:4px}
 }
 
-/* Reserve the east-west transport corridor below both port towns. */
-.map.isles .pop.port-pin{translate:-50% calc(-100% - 1.8cqw)}
+/* Keep labels inside their own grid cells, even at a shared shoreline. */
+.pop.map-pin{
+ --edge:min(50%,calc(var(--digits)*.5ch + 10px));
+ --offset:clamp(5px,1.9cqw,23px);
+ --height:calc(1.2em + 6px);
+ right:auto;bottom:auto;translate:-50% 0;
+ left:clamp(var(--edge),var(--settlement-x),100% - var(--edge));
+ top:clamp(1px,var(--settlement-y) + var(--offset),100% - var(--height) - 1px)
+}
+.map.isles .pop.port-pin{--offset:calc(-1.8cqw - var(--height))}
+.tile:has(.planned) .pop.map-pin{top:auto;bottom:1px}
+@container (max-width:540px){
+ .map-grid .pop.map-pin,.map-grid .planned{font-size:min(11px,2.45cqw);padding:1px 3px;line-height:1.1}
+ .map-grid .pop.map-pin{--height:calc(1.1em + 4px);left:50%;padding-inline:1px}
+ .map-grid .planned{top:1px;right:1px}
+}
 
 /* The SVG includes its own four-module white border. */
 .invite-qr{
