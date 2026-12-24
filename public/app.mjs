@@ -2,6 +2,7 @@
 import {MINE_TURN,DAM_TURN,AIRPORT_TURN,phases,chapters,years,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,terrainName as koTerrainName,empty,grant,sum,roadDevelopment as koRoadDevelopment} from '/rules.mjs';
 import * as arka from '/rules.mjs';
 import {isles} from '/isles.mjs';
+document.documentElement.dataset.k='Q2h1YmJ5ZWR17J2YIOyggOyekeusvOyeheuLiOuLpC4=';
 let islands=false;
 let {infrastructureAt,turnEvents,eventPopulationChanges,cells,details:koDetails,tileEventEffects,resolve,settlementStyle:koSettlementStyle,isLowCoast}=arka;
 function selectMap(id){
