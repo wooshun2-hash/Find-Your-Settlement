@@ -7,7 +7,6 @@ const files={
  '/index.html':['text/html; charset=utf-8','public/index.html'],
  '/en.html':['text/html; charset=utf-8','public/en.html'],
  '/style.css':['text/css; charset=utf-8','public/style.css'],
- '/favicon.svg':['image/svg+xml','public/favicon.svg'],
  '/app.mjs':['text/javascript; charset=utf-8','public/app.mjs'],
  '/room-qr.mjs':['text/javascript; charset=utf-8','public/room-qr.mjs'],
  '/i18n.mjs':['text/javascript; charset=utf-8','public/i18n.mjs'],
@@ -21,7 +20,7 @@ for(const [url,[type,file]] of Object.entries(files)){
  assets[url]=[type,await readFile(file,'utf8')];
  await copyFile(file,'dist/public'+url);
 }
-const pictures={'hamlets.webp':'image/webp','townships.webp':'image/webp','events.webp':'image/webp','regions.jpg':'image/jpeg','isles.jpg':'image/jpeg','continent.jpg':'image/jpeg','playfield.jpg':'image/jpeg','settlements.png':'image/png','world-density.png':'image/png','korea-density.png':'image/png'};
+const pictures={'favicon.png':'image/png','hamlets.webp':'image/webp','townships.webp':'image/webp','events.webp':'image/webp','regions.jpg':'image/jpeg','isles.jpg':'image/jpeg','continent.jpg':'image/jpeg','playfield.jpg':'image/jpeg','settlements.png':'image/png','world-density.png':'image/png','korea-density.png':'image/png'};
 let program='export const assets='+JSON.stringify(assets)+';\n';
 for(const [file,type] of Object.entries(pictures)){
  const data=(await readFile('public/'+file)).toString('base64');
