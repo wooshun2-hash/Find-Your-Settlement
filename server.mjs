@@ -1,5 +1,8 @@
 
 import {ROUND_COUNT,DEFAULT_TURN_SECONDS,TURN_SECONDS,sum,empty,resolve,allocationOkay,alignPopulation} from './rules.mjs';
+import {isles} from './isles.mjs';
+const arka={resolve,allocationOkay,alignPopulation};
+const rulesFor=room=>room.mapId==='isles'?isles:arka;
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const HEARTBEAT_WRITE_MS=8000;
 export const OFFLINE_MS=15000;
@@ -54,7 +57,7 @@ export function view(room,key,at,connected,revision,players=roster(room,at,conne
  const revealed=room.revealTurn??-1;
  const seen=room.hostSeenTurn;
  const host=room.host===key;
- return {code:room.code,turn:room.turn,host,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,needsConfirm:(seen??-1)<revealed,
+ return {mapId:room.mapId??"arka",code:room.code,turn:room.turn,host,deadline:room.deadline,turnSeconds:room.turnSeconds,lastAdvance:room.lastAdvance,needsConfirm:(seen??-1)<revealed,
   briefing:briefing(room),
   ...(host?{classPop:classAverage(room)}:{}),
   waitingForConfirm:waitingForConfirm(room),confirmed:(seen??-1)>=revealed?room.players.length:0,revision,
@@ -66,6 +69,7 @@ function newPlayer(n,name,at){return {id:n,key:token(),name,pop:empty(),draft:nu
 function bad(){fail('방 코드나 접속 상태를 확인해 주세요.',404)}
 function readRoom(row){
  const room=JSON.parse(row.body);
+ const {alignPopulation,allocationOkay}=rulesFor(room);
  // Preserve already-running turns in older rooms.
  if(room.revealTurn!==undefined&&room.deadline!==null&&(room.hostSeenTurn??-1)<room.revealTurn)room.hostSeenTurn=room.revealTurn;
  for(const player of room.players){
@@ -95,7 +99,7 @@ function finishTurn(room,reason,at){
  for(const player of room.players){
   player.lastPlacement=player.draft??empty();
   player.lastPlacementNote=player.draft?player.placementNote??null:null;
-  player.pop=resolve(player.pop,player.lastPlacement,room.turn);
+  player.pop=rulesFor(room).resolve(player.pop,player.lastPlacement,room.turn);
   player.history.push(player.pop);
   player.draft=null;
   player.placementNote=null;
@@ -146,7 +150,7 @@ export function handler(store,now=Date.now,assets={}){
     if(!TURN_SECONDS.includes(turnSeconds))fail('턴 시간은 1분, 2분, 3분 중에 골라 주세요.');
     for(let attempt=0;attempt<5;attempt++){
      const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>alphabet[n%32]).join('');
-     const room={code,host:token(),turn:-1,turnSeconds,deadline:null,lastAdvance:null,players:[]};
+     const room={code,mapId:body?.mapId==='isles'?'isles':'arka',host:token(),turn:-1,turnSeconds,deadline:null,lastAdvance:null,players:[]};
      if(await store.create(room))return json({key:room.host,state:view(room,room.host,now(),store.connected,revision(0))},201);
     }
     fail('방을 만들 수 없어요. 잠시 뒤 다시 시도해 주세요.',503);
@@ -230,7 +234,7 @@ export function handler(store,now=Date.now,assets={}){
      }else if(action==='submit'){
       if(!mePlayer)fail('학생만 배치할 수 있어요.',403);
       if(needsConfirm||waitingForConfirm(room))fail('사건 확인이 끝난 뒤에 배치할 수 있어요.',409);
-      if(!active(room)||!allocationOkay(body.allocation,room.turn))fail('이주민을 모두 배치해 주세요.');
+      if(!active(room)||!rulesFor(room).allocationOkay(body.allocation,room.turn))fail('이주민을 모두 배치해 주세요.');
       mePlayer.draft=body.allocation;
       mePlayer.placementNote=null;
       if(room.players.every(p=>p.draft!==null))finishTurn(room,'all',at);

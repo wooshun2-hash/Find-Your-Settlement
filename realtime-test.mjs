@@ -17,7 +17,7 @@ if(process.argv[2]==='--legacy-sql'){
 }
 
 // Run against a local Wrangler instance initialized with the migration and legacy fixture.
-const origin=process.argv[2]??'http://127.0.0.1:48174';
+const origin=process.argv.slice(2).find(arg=>arg!=='--isles')??'http://127.0.0.1:48174';
 const connected=[];
 async function call(path,body,key,status=200,live=true){
  const response=await fetch(origin+'/api/'+path,{
@@ -78,7 +78,8 @@ try{
  assert.deepEqual(continued.me.history,[legacyPopulation]);
  console.log('Passed: a room created by the old version retains its session, turn and history on the existing HTTP path.');
 
- const host=await call('create',{turnSeconds:60},null,201);
+ const mapId=process.argv.includes('--isles')?'isles':'arka';
+ const host=await call('create',{mapId,turnSeconds:60},null,201);
  const code=host.state.code;
  const teacher=connect(code,host.key);
  await teacher.wait(state=>state.code===code);
@@ -94,13 +95,14 @@ try{
  await call(code+'/open',{turn:0},host.key);
  await Promise.all(clients.map(client=>client.wait(state=>state.turn===0&&state.deadline>Date.now())));
  const allocation=Array(cells.length).fill(0);
- allocation[22]=grant(0);
+ allocation[mapId==='isles'?53:22]=grant(0);
  const sentAt=performance.now();
  await Promise.all(students.map(({key})=>call(code+'/submit',{turn:0,allocation},key)));
  const transitions=await Promise.all([teacher,...clients].map(client=>client.wait(state=>state.turn===1&&state.needsConfirm)));
  const lastMs=Math.ceil(Math.max(...transitions.map(({at})=>at))-sentAt);
  assert.equal(transitions[0].data.me,undefined);
  for(const [index,{data}] of transitions.slice(1).entries()){
+  assert.equal(data.mapId,mapId);
   assert.equal(data.me.id,index+1);
   assert.equal(data.me.history.length,1);
   assert.equal(data.lastAdvance.reason,'all');

@@ -1,17 +1,52 @@
 
-import {infrastructureAt,MINE_TURN,DAM_TURN,AIRPORT_TURN,phases,chapters,years,turnEvents,eventPopulationChanges,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,terrainName as koTerrainName,cells,empty,grant,details as koDetails,tileEventEffects,sum,resolve,roadDevelopment as koRoadDevelopment,settlementStyle as koSettlementStyle,isLowCoast} from '/rules.mjs';
+import {MINE_TURN,DAM_TURN,AIRPORT_TURN,phases,chapters,years,ROUND_COUNT,TURN_SECONDS,DEFAULT_TURN_SECONDS,HARBOR_TURN,CONTAINER_TURN,RAIL_TURN,HIGH_SPEED_TURN,COASTAL_RISK_TURN,SEA_LEVEL_TURN,terrain,terrainName as koTerrainName,empty,grant,sum,roadDevelopment as koRoadDevelopment} from '/rules.mjs';
+import * as arka from '/rules.mjs';
+import {isles} from '/isles.mjs';
+let islands=false;
+let {infrastructureAt,turnEvents,eventPopulationChanges,cells,details:koDetails,tileEventEffects,resolve,settlementStyle:koSettlementStyle,isLowCoast}=arka;
+function selectMap(id){
+ islands=id==='isles';
+ ({infrastructureAt,turnEvents,eventPopulationChanges,cells,details:koDetails,tileEventEffects,resolve,settlementStyle:koSettlementStyle,isLowCoast}=islands?isles:arka);
+ selected=islands?20:22;
+ effectCache.clear();
+}
+
 import {roomQRPath} from '/room-qr.mjs';
-import {hasHarbor,hasRailStation,paintMaps,settlementPoint} from '/cartography.mjs';
+import * as geography from '/cartography.mjs';
+const hasHarbor=i=>islands?isles.ports.includes(i):geography.hasHarbor(i);
+const hasRailStation=i=>islands?isles.stations.includes(i):geography.hasRailStation(i);
+const settlementPoint=(i,t)=>geography.settlementPoint(i,t,islands);
+import {paintMaps} from '/cartography.mjs';
 import {isEn,langPrefix,enChapters,enPhases,enTerrain,enLandmarks,trTerrainName,trDetails,trSettlement,trRoad,trTurnEvents} from '/i18n.mjs';
 
 const L=(ko,en)=>isEn?en:ko;
+const mapName=()=>islands?L('해오름 쌍섬','Sunrise Isles'):L('아르카 대륙','Continent of Arka');
+function mapPicker(){
+ return `<fieldset class="map-picker"><legend>${L('탐험 지도','Expedition map')}</legend>
+ <label><input type="radio" name="mapId" value="arka" checked><span><i class="map-sample" aria-hidden="true"></i><b>${L('아르카 대륙','Arka')}</b>${L('큰 강과 내륙 교역로','River and trade routes')}</span></label>
+ <label><input type="radio" name="mapId" value="isles"><span><i class="map-sample isles" aria-hidden="true"></i><b>${L('해오름 쌍섬','Sunrise Isles')}</b>${L('두 섬과 해협을 잇는 다리','Two islands and a bridge')}</span></label></fieldset>`;
+}
 const terrainName=cell=>trTerrainName(cell,koTerrainName);
 const details=(i,turn,eventCount)=>trDetails(koDetails(i,turn,eventCount));
-const settlementStyle=(i,turn,count)=>trSettlement(koSettlementStyle(i,turn,count));
+const villageTitles=[
+ ['산악 야영지','Alpine camp'],['산장','Mountain lodge'],['산비탈 마을','Alpine village'],['산악 산업 마을','Mountain industry'],
+ ['숲속 야영지','Forest camp'],['숲속 농가','Woodland cottage'],['숲속 마을','Forest village'],['산림 마을','Woodland town'],
+ ['사막 야영지','Desert camp'],['사막 마을','Desert village'],['해안 어촌','Fishing village'],['해안 마을','Coastal village'],
+ ['강가 움막','Riverside hut'],['강변 마을','Riverside village'],null,['계단식 농경 마을','Terraced village'],
+ null,['물레방아 마을','Watermill village'],null,null,null,null,null,['사막 도시','Desert town'],
+ null,['숲속 도시','Woodland city'],['녹지 도시','Garden city'],['산악 광산촌','Mountain mining town']
+];
+function settlementStyle(i,turn,count){
+ const style=trSettlement(koSettlementStyle(i,turn,count));
+ if(!style)return null;
+ const {art}=geography.siteArt(i,islands,style.sprite,turn);
+ const title=villageTitles[art];
+ return title?{...style,title:L(...title)}:style;
+}
 const roadDevelopment=turn=>trRoad(koRoadDevelopment(turn));
-const localizedEvents=turn=>trTurnEvents(turn,turnEvents(turn));
+const localizedEvents=turn=>islands?isles.events(turn,isEn):trTurnEvents(turn,turnEvents(turn));
 const eventCount=turn=>turnEvents(turn).length;
-const phaseTitle=turn=>isEn?enPhases[turn][0]:phases[turn][0];
+const phaseTitle=turn=>islands?localizedEvents(turn)[0].title:isEn?enPhases[turn][0]:phases[turn][0];
 
 const app=document.querySelector('#app');
 const modal=document.querySelector('#modal');
@@ -64,14 +99,18 @@ const signedPopulation=n=>(n>0?'+':'')+number(n)+(isEn?'':'명');
 const yearLabel=turn=>isEn?(years[turn]<0?(-years[turn])+' BCE':String(years[turn])):(years[turn]<0?'기원전 '+(-years[turn])+'년':years[turn]+'년');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const coord=i=>String.fromCharCode(65+cells[i].x)+(cells[i].y+1);
-const icon={M:'⛰️',F:'🌾',H:'🌲',R:'💧',C:'⚓',D:'☀️'};
-const names=isEn?enLandmarks:{22:'푸른강 상류',23:'물굽이 들판',31:'푸른강 중류',40:'푸른강 하류',25:'동쪽 항구',28:'서쪽 포구',43:'햇살 사막',42:'모래 언덕',4:'흰봉우리'};
-const nameAt=i=>names[i]||(isEn?enTerrain[cells[i].kind]:terrain[cells[i].kind][0]);
+const islandNames=isEn?{1:'Pine Peak',20:'Spring River',30:'West Gate',32:'East Gate',33:'Dawn Plain',43:'Sun Dunes',60:'Salt Flats'}:{1:'솔봉우리',20:'샘강',30:'서문항',32:'동문항',33:'새벽 들판',43:'볕모래 언덕',60:'소금 갯벌'};
+const arkaNames=isEn?enLandmarks:{22:'푸른강 상류',23:'물굽이 들판',31:'푸른강 중류',40:'푸른강 하류',25:'동쪽 항구',28:'서쪽 포구',43:'햇살 사막',42:'모래 언덕',4:'흰봉우리'};
+const nameAt=i=>(islands?islandNames:arkaNames)[i]||(isEn?enTerrain[cells[i].kind]:terrain[cells[i].kind][0]);
 const btn=(name,action,classes='button',more='')=>'<button type="button" class="'+classes+'" data-do="'+action+'" '+more+'>'+name+'</button>';
 const inviteURL=()=>location.origin+langPrefix+'?room='+state.code;
-function inviteQR(){
+function inviteQR(expanded=false){
  const path=roomQRPath(inviteURL());
- return path?`<div class="invite-qr"><svg role="img" aria-label="${L('학생 입장 QR 코드','Student join QR code')}" viewBox="-4 -4 45 45" shape-rendering="crispEdges"><rect x="-4" y="-4" width="45" height="45" fill="#fff"/><path d="${path}" fill="#102b25"/></svg><div><strong>${L('QR로 바로 입장','Scan to Join')}</strong><p>${L('학생 기기의 카메라로 찍으면 이 방에 바로 접속해요.','Scan with a student device to open this room.')}</p></div></div>`:'';
+ if(!path)return '';
+ const svg=`<svg role="img" aria-label="${L('학생 입장 QR 코드','Student join QR code')}" viewBox="-4 -4 45 45" shape-rendering="crispEdges"><rect x="-4" y="-4" width="45" height="45" fill="#fff"/><path d="${path}" fill="#102b25"/></svg>`;
+ if(expanded)return `<div class="qr-display">${svg}<strong>${esc(state.code)}</strong></div>`;
+ return btn(svg+'<span>⤢ '+L('QR 크게 보기','Enlarge QR code')+'</span>','zoom-qr','invite-qr','aria-haspopup="dialog"');
+
 }
 const eventSites=[22,21,31,22,25,42,40,30,25,4,12,22,30,42,40,25,33,22,44,22,38,43,52,57];
 const compactMap=matchMedia('(max-width: 680px) and (orientation: portrait)');
@@ -88,9 +127,9 @@ function intro(){
  return `<section class="hero">
    <div class="hero-visual" role="img" aria-label="${L('강과 들판, 항구가 펼쳐진 아르카 대륙','The continent of Arka with rivers, plains, and harbors')}"></div>
    <div class="hero-content">
-     <div class="hero-kicker"><span class="kicker-mark" aria-hidden="true">✦</span> ${L(`아르카 대륙 탐험 · ${ROUND_COUNT}턴 문명 시뮬레이션`,`Arka Expedition · ${ROUND_COUNT}-Turn Civilization Simulation`)}</div>
+     <div class="hero-kicker"><span class="kicker-mark" aria-hidden="true">✦</span> ${L(`두 지도로 떠나는 탐험 · ${ROUND_COUNT}턴 문명 시뮬레이션`,`Two Maps · ${ROUND_COUNT}-Turn Civilization Simulation`)}</div>
      <h1>${L('정착지를<br><em>찾아라</em>','Find a<br><em>Settlement</em>')}</h1>
-     <p>${L('이주민 100명과 미지의 대륙에 도착했어요.<br>자연환경과 시대의 변화를 읽고, 우리 문명이 가장 크게 번영할 땅을 선택하세요.','You have arrived on an uncharted continent with 100 settlers.<br>Read the geography and shifting eras to choose where your civilization will thrive.')}</p>
+     <p>${L('이주민 100명과 미지의 땅에 도착했어요.<br>자연환경과 시대의 변화를 읽고, 우리 문명이 가장 크게 번영할 땅을 선택하세요.','You have arrived on uncharted lands with 100 settlers.<br>Read the geography and shifting eras to choose where your civilization will thrive.')}</p>
      <div class="hero-actions">${action}</div>
      ${standalone?'':btn(L('혼자 연습하기','Solo Practice')+' <span aria-hidden="true">→</span>','solo','hero-practice')}
    </div>
@@ -98,7 +137,7 @@ function intro(){
  <section class="intro-steps" aria-label="${L('게임 진행','How the Game Works')}">
   <article><div class="step-head"><span class="step-icon mint" aria-hidden="true">⌖</span><span class="step-num" aria-hidden="true">I</span></div><div><h2>${L('살 곳 고르기','Choose Where to Live')}</h2><p>${L('지형과 물, 교통과 일자리를 비교해 첫 정착지를 정해요.','Compare terrain, water, transit, and jobs to pick your first settlement.')}</p></div></article>
   <article><div class="step-head"><span class="step-icon peach" aria-hidden="true">◷</span><span class="step-num" aria-hidden="true">II</span></div><div><h2>${L('시대의 변화 보기','Watch Eras Unfold')}</h2><p>${L(`${ROUND_COUNT}턴 동안 역사의 사건이 마을과 도시를 바꿔요.`,`Across ${ROUND_COUNT} turns, historical events reshape villages and cities.`)}</p></div></article>
-  <article><div class="step-head"><span class="step-icon blue" aria-hidden="true">◎</span><span class="step-num" aria-hidden="true">III</span></div><div><h2>${L('실제 지도와 비교하기','Compare with the Real World')}</h2><p>${L('세계에서 사람이 모여 사는 곳과 내 대륙을 비교해 봐요.','Compare your continent with real-world population density maps.')}</p></div></article>
+  <article><div class="step-head"><span class="step-icon blue" aria-hidden="true">◎</span><span class="step-num" aria-hidden="true">III</span></div><div><h2>${L('실제 지도와 비교하기','Compare with the Real World')}</h2><p>${L('세계에서 사람이 모여 사는 곳과 내 지도을 비교해 봐요.','Compare your map with real-world population density maps.')}</p></div></article>
  </section>
  <footer style="margin-top:16px;text-align:right"><a href="https://chubbyedu.com/${isEn?'en/':''}?utm_source=settlement&amp;utm_medium=referral&amp;utm_campaign=app_footer" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:13px;font-weight:600;text-decoration:none"><span>ChubbyEdu · ${L('다른 수업 도구 둘러보기','Explore more teaching tools')}</span><span aria-hidden="true">↗</span></a></footer>`;
 }
@@ -126,9 +165,9 @@ function waiting(){
  const host=state.host;
  return `<div class="waiting">
    <section class="card invite">
-     <div class="turn-kicker">${L('아르카 대륙 · 교실 대기실','Arka Continent · Classroom Lobby')}</div>
+     <div class="turn-kicker">${mapName()+L(' · 교실 대기실',' · Classroom Lobby')}</div>
      <h1>${host?L('교실 방이 열렸어요','Classroom Room Open'):L('탐험 준비 완료!','Ready for Expedition!')}</h1>
-     <p>${host?L('학생들에게 방 코드나 입장 링크를 알려 주고, 모든 탐험대가 모이면 개척을 시작하세요.','Share the room code or invite link with students, then start once all teams have joined.'):L('선생님이 탐험을 시작하면 아르카 대륙으로 떠나요.','Wait for your teacher to launch the expedition to Arka.')}</p>
+     <p>${host?L('학생들에게 방 코드나 입장 링크를 알려 주고, 모든 탐험대가 모이면 개척을 시작하세요.','Share the room code or invite link with students, then start once all teams have joined.'):L('선생님이 탐험을 시작하면 함께 떠나요.','Wait for your teacher to launch the expedition.')}</p>
      <div class="invite-code">
        <div class="invite-code-meta"><span>${L('방 코드','Room Code')}</span><small>${L(`한 턴 ${state.turnSeconds/60}분`,`${state.turnSeconds/60} min / turn`)}</small></div>
        <strong>${state.code}</strong>
@@ -148,6 +187,7 @@ function mapControls(interactive){
 }
 function facilityInfo(tag){
  return ({
+  bridge:['🌉',L('해오름 대교 · 두 섬 사이 이주 가능','Sunrise Bridge · migration between islands')],
   mine:['⛏️',L('광산 · 기존 산업 일자리 +2','Mine · industrial jobs +2')],
   dam:['💦',L('댐 운영 중','Dam operating')],
   damWater:['💧',L('댐 공급 지역 · 물 +1, 성장률 +3%p','Dam service · water +1, growth +3pp')],
@@ -159,10 +199,11 @@ function facilityInfo(tag){
 function legend(turn){
  const land=mapMode==='terrain'
   ?Object.entries(terrain).map(([k,v])=>'<span class="legend"><i class="color-'+k+'"></i>'+(isEn?enTerrain[k]:v[0])+'</span>').join('')
-   +`<span class="legend"><i class="color-MC"></i>${L('산지·해안','Coastal Mtns')}</span>`
+   +(islands?'':`<span class="legend"><i class="color-MC"></i>${L('산지·해안','Coastal Mtns')}</span>`)
   :`<span class="legend"><i class="color-less"></i>${L('1–29명','1–29')}</span><span class="legend"><i class="color-mid"></i>${L('30–59명','30–59')}</span><span class="legend"><i class="color-more"></i>${L('60명 이상','60+')}</span>`;
  const road=roadDevelopment(turn);
  const transport=[
+  islands&&turn>=isles.bridgeTurn?`<span class="legend">🌉 ${L('해오름 대교','Sunrise Bridge')}</span>`:'',
   road?`<span class="legend"><i class="legend-road ${road.id}"></i>${road.label}</span>`:'',
   turn>=RAIL_TURN?`<span class="legend"><i class="legend-rail"></i>${turn>=HIGH_SPEED_TURN?L('고속철도','High-Speed Rail'):L('철도','Railway')}</span>`:'',
   turn>=HARBOR_TURN?`<span class="legend"><i class="legend-port"></i>${turn>=CONTAINER_TURN?L('컨테이너 항만','Container Port'):L('항구','Harbor')}</span>`:'',
@@ -183,6 +224,14 @@ function effectsAt(i,turn){
 }
 const effectTitle=(effect,turn)=>isEn?localizedEvents(turn)[effect.index]?.title??effect.title:effect.title;
 // Disasters from the last resolved turn, marked on the map so students can see where they struck.
+// The fog emoji renders as a nearly blank white tile on several platforms.
+function eventSymbol(icon){
+ if(!icon.startsWith('🌫'))return icon;
+ return `<svg class="ash-symbol" aria-hidden="true" viewBox="0 0 24 24">
+  <path fill="#ccd2ce" stroke="#515760" stroke-width="1.3" d="M6 13a4 4 0 0 1-.4-8 5.8 5.8 0 0 1 10.7 1A3.8 3.8 0 1 1 18 13Z"/>
+  <path fill="none" stroke="#e89145" stroke-width="2.6" stroke-linecap="round" d="m7 16-2 2m9-2-4 5m10-5-2 2"/>
+ </svg>`;
+}
 function hazardAt(i,turn){
  const result=turn>=0?effectsAt(i,turn):null;
  if(!result)return null;
@@ -190,34 +239,40 @@ function hazardAt(i,turn){
  const worst=result.effects.filter(effect=>harm(effect)<-.04).sort((a,b)=>harm(a)-harm(b))[0];
  return worst?{icon:worst.icon,title:effectTitle(worst,turn)}:null;
 }
+function hazardPosition(i,turn,point){
+ // Leave the caldera, gullies and the upper river crossing visible.
+ if(turn===9&&!islands&&i===12)return ' hazard-center';
+ if(turn===9&&islands&&i===20)return ' hazard-left';
+ return point&&point[0]>60&&point[1]>63?' hazard-left':'';
+}
 function mapSurface(turn,pop,draft,interactive,badges=false){
  const tiles=cells.map((cell,i)=>{
    const {kind,landform}=cell;
    if(kind==='O')return '<div class="water-tile" aria-hidden="true"></div>';
    const active=interactive&&i===selected;
    const point=pop[i]?settlementPoint(i,turn):null;
-   const position=point?'style="--settlement-x:'+point[0]+'%;--settlement-y:'+point[1]+'%;"':'';
-   const counts=(pop[i]?'<b class="pop '+(point?'map-pin':'')+'" '+position+'>'+number(pop[i])+'</b>':'')
+   const position=point?'style="--settlement-x:'+point[0]+'%;--settlement-y:'+point[1]+'%;--digits:'+number(pop[i]).length+';"':'';
+   const counts=(pop[i]?'<b class="pop '+(point?'map-pin':'')+(point&&(point[1]>63||islands&&isles.bridge.includes(i))?' pin-above':'')+'" '+position+'>'+number(pop[i])+'</b>':'')
        +(draft[i]?'<b class="planned">+'+draft[i]+'</b>':'');
    const appearance=settlementStyle(i,turn,pop[i]);
    const label=coord(i)+' '+nameAt(i)+(landform!==kind?', '+terrainName(cell):'')+L(', 인구 '+pop[i]+'명',', Pop. '+pop[i])+(appearance?', '+appearance.title:'')
        +(turn>=HARBOR_TURN&&hasHarbor(i)?L(', 항구 있음',', Harbor'):'')+(turn>=RAIL_TURN&&hasRailStation(i)?L(', 기차역 있음',', Rail Station'):'')+(infrastructureAt(i,turn).map(tag=>', '+facilityInfo(tag)[1]).join(''))+(draft[i]?L(', 새로 배치 '+draft[i]+'명',', Placed +'+draft[i]):'')+(badges&&hazardAt(i,turn)?L(', 지난 사건 피해: ',', Hit by: ')+hazardAt(i,turn).title:'');
    const hazard=badges?hazardAt(i,turn):null;
-   const anchor=hazard?(settlementPoint(i,turn)??[50,50]):null;
-   const hazardMark=hazard?`<span class="hazard" style="--hazard-x:${anchor[0]}%;--hazard-y:${anchor[1]}%" title="${esc(hazard.title)}" aria-hidden="true">${hazard.icon}</span>`:'';
+   const hazardMark=hazard?`<span class="hazard${hazardPosition(i,turn,point)}" title="${esc(hazard.title)}" aria-hidden="true">${eventSymbol(hazard.icon)}</span>`:'';
    const corner=active?'<span class="sel-frame" aria-hidden="true"></span>':'';
-   const tag=names[i]?`<span class="tile-tag" aria-hidden="true">${esc(names[i])}</span>`:'';
+   const tag=(islands?islandNames:arkaNames)[i]?`<span class="tile-tag" aria-hidden="true">${esc((islands?islandNames:arkaNames)[i])}</span>`:'';
    return interactive
      ?`<button type="button" class="tile ${active?'selected':''} ${draft[i]?'has-draft':''} ${pop[i]?'has-pop':''}" data-cell="${i}" tabindex="${active?'0':'-1'}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${active}">${corner}<span class="coord" aria-hidden="true">${coord(i)}</span>${tag}${hazardMark}${counts}</button>`
      :`<div class="tile static ${hazard?'has-hazard':''}" aria-label="${esc(label)}">${hazardMark}${counts}</div>`;
  }).join('');
- return `<div class="map ${interactive?'interactive':''} ${interactive&&showGrid?'with-grid':''}">
-     <canvas aria-hidden="true" width="1200" height="800" data-map="${JSON.stringify(pop)}" data-turn="${turn}" data-mode="${mapMode}"></canvas>
+ return `<div class="map ${islands?'isles':''} ${interactive?'interactive':''} ${interactive&&showGrid?'with-grid':''}">
+     <canvas aria-hidden="true" width="1200" height="800" data-isles="${islands}" data-map="${JSON.stringify(pop)}" data-turn="${turn}" data-mode="${mapMode}"></canvas>
      <canvas aria-hidden="true" class="traffic" width="1200" height="800"></canvas>
-     <div class="map-grid">${tiles}</div><div class="compass" aria-hidden="true"><small>${L('북','N')}</small><b>✦</b></div>
+     <canvas aria-hidden="true" class="structures" width="1200" height="800"></canvas>
+     <div class="map-grid">${tiles}</div><div class="compass" aria-hidden="true"><small>${L('북','N')}</small><b class="needle"></b></div>
    </div>`;
 }
-function board(turn,pop,draft=empty(),interactive=false,title=L('아르카 대륙','Continent of Arka')){
+function board(turn,pop,draft=empty(),interactive=false,title=mapName()){
  return `<section class="card board"><div class="board-top"><h2>${title}</h2>${mapControls(interactive)}</div>
  ${mapSurface(turn,pop,draft,interactive)}<div class="board-foot">${legend(turn)}</div></section>`;
 }
@@ -259,7 +314,7 @@ function tileEffects(t){
  const result=effectsAt(selected,turn);
  if(!result)return '';
  const harmful=change=>(change.rate??0)<0||(change.capacity??0)<0||['water','transit','jobs'].some(key=>(change[key]??0)<0);
- const rows=result.effects.map(effect=>`<li class="effect ${harmful(effect.change)?'harm':''}"><span class="effect-icon" aria-hidden="true">${effect.icon}</span><b>${esc(effectTitle(effect,turn))}</b><span class="effect-chips">${effectChips(effect.change)}</span></li>`);
+ const rows=result.effects.map(effect=>`<li class="effect ${harmful(effect.change)?'harm':''}"><span class="effect-icon" aria-hidden="true">${eventSymbol(effect.icon)}</span><b>${esc(effectTitle(effect,turn))}</b><span class="effect-chips">${effectChips(effect.change)}</span></li>`);
  if(result.recovery)rows.push(`<li class="effect recover"><span class="effect-icon" aria-hidden="true">↺</span><b>${L('지난 재해에서 회복','Recovered from last disaster')}</b><span class="effect-chips">${effectChips(result.recovery)}</span></li>`);
  return `<div class="tile-effects"><div class="section-label">${L(`지난 사건이 이 땅에 준 영향 · ${yearLabel(turn)}`,`Last Events Here · ${yearLabel(turn)}`)}</div>
   ${rows.length?`<ul>${rows.join('')}</ul>`:`<p class="effects-none">${L('지난 사건은 이 땅에 직접 영향을 주지 않았어요.','Last turn’s events did not directly affect this tile.')}</p>`}</div>`;
@@ -281,16 +336,17 @@ function inspector(t,pop){
  const remaining=budget-deployed;
  const waiting=state.waitingForConfirm;
  const facilities=[
+  islands&&isLowCoast(selected)&&!hasHarbor(selected)?`<div class="site-facility">🌊 ${L('저지대 해안 · 침수 위험','Low coast · flood risk')}</div>`:'',
   t-1>=HARBOR_TURN&&hasHarbor(selected)?`<div class="site-facility"><span aria-hidden="true">⚓</span><span>${t-1>=CONTAINER_TURN?L('컨테이너 항만 운영 중','Container Port Active'):L('항구 운영 중','Harbor Active')}</span>${isLowCoast(selected)?`<span class="facility-tag ${t-1>=COASTAL_RISK_TURN?'risk-high':''}">${t-1>=COASTAL_RISK_TURN?L('만조 침수 위험','High-Tide Flood Risk'):L('저지대 해안','Low-Lying Coast')}</span>`:''}</div>`:'',
   t-1>=RAIL_TURN&&hasRailStation(selected)?`<div class="site-facility"><span aria-hidden="true">🚉</span><span>${L('기차역 운영 중','Rail Station Active')}</span></div>`:'',
   ...infrastructureAt(selected,t-1).map(tag=>{const [icon,label]=facilityInfo(tag);return `<div class="site-facility"><span aria-hidden="true">${icon}</span><span>${label}</span></div>`})
  ].filter(Boolean).join('');
  return `<section class="card inspect">
-  <div class="site-head"><div class="site-icon color-${kind===landform?kind:landform+kind}" aria-hidden="true">${icon[landform]}</div>
+  <div class="site-head"><div class="landscape terrain-${landform}" aria-hidden="true"></div>
    <div class="site-title-wrap"><div class="site-meta"><span class="site-coord">${coord(selected)}</span><span>${d.climate}${nameAt(selected)===d.land?'':' · '+d.land}</span></div><h2 id="map-panel-title">${nameAt(selected)}</h2></div>
    ${panelClose()}
   </div>
-  ${town?`<div class="town-preview town-${town.tone}"><span aria-hidden="true" class="town-art" style="--sprite-x:${town.sprite%4/3*100}%;--sprite-y:${Math.floor(town.sprite/4)*50}%"></span><div><strong>${town.title}</strong><span>${L(`정착 인구 ${number(pop[selected])}명`,`Population ${number(pop[selected])}`)}</span></div></div>`:''}
+  ${town?`<div class="town-preview town-${town.tone}"><canvas aria-hidden="true" class="town-art" width="88" height="88" data-town="${selected}" data-sprite="${town.sprite}" data-turn="${t-1}" data-isles="${islands}"></canvas><div><strong>${town.title}</strong><span>${L(`정착 인구 ${number(pop[selected])}명`,`Population ${number(pop[selected])}`)}</span></div></div>`:''}
   ${facilities?`<div class="site-facilities">${facilities}</div>`:''}
   <div class="factors-wrap">
    <div class="section-label">${L('자연 · 인문 환경','Natural & Human Factors')}</div>
@@ -370,6 +426,21 @@ function eventChangeBadge(change){
  const row=(label,n)=>`<div><dt>${label}</dt><dd class="${n<0?'loss':n>0?'gain':'even'}">${signedPopulation(n)}</dd></div>`;
  return `<dl class="round-event-change">${row(L('나라 전체','Whole Nation'),change.total)}${change.placed===null?'':row(L('배치한 곳','Placed Tiles'),change.placed)}</dl>`;
 }
+// Atlas indices follow the order of the cards in each map's chronology.
+const arkaArt=[
+ [8,24],[9,8],[0,5],[11,11],[25,25,29],[1,10],[28,11],[8,null],[29,11],[2,5],
+ [12,null,9],[13,30],[14,30],[15,null],[16,7],[17,30,6],[18,null],[33,35],
+ [3,7,5],[19,null],[23,20],[1,7],[22,34],[7,10,35]
+];
+const islandArt=[
+ [8,null],[9,24],[0,5],[null,11],[25,11],[1,10],[26,25],[27,null],[29,null],[2,null],
+ [12,12],[13,30],[14,null],[15,null],[16,16],[17,null],[18,null,35],[32,33],
+ [4,25],[19,31],[21,12],[1,null],[22,35],[7,35]
+];
+function cardIllustration(turn,i,icon){
+ const id=(islands?islandArt:arkaArt)[turn][i];
+ return id==null?eventSymbol(icon):`<i class="event-art" style="background-position:${id%4*100/3}% ${Math.floor(id/4)*12.5}%"></i>`;
+}
 function eventCard(t){
  const events=localizedEvents(t);
  const changes=eventChanges(t);
@@ -377,11 +448,11 @@ function eventCard(t){
   <div class="round-category"><b>${eraRoman(t)} · ${chapterAt(t)}</b><span>${L(`${t+1}턴 결과 · ${yearLabel(t)}`,`Turn ${t+1} Results · ${yearLabel(t)}`)}</span></div>
   <h2 id="round-result-title">${phaseTitle(t)}</h2></header>
   <ol class="round-events ${changes?'with-changes':''}" aria-label="${L('이번 턴의 사건','Events This Turn')}">${events.map(({title,icon,description},i)=>`<li>
-   <span class="round-event-icon" aria-hidden="true">${icon}</span><div><h3>${title}</h3><p>${description}</p></div>
+   <span class="round-event-icon" aria-hidden="true">${cardIllustration(t,i,icon)}</span><div><h3>${title}</h3><p>${description}</p></div>
    ${changes?eventChangeBadge(changes.individual[i]):''}
   </li>`).join('')}</ol>
   ${changes?`<p class="round-change-note">${L(`나라 전체의 기본 변화 ${signedPopulation(changes.basic)}에 사건을 위에서부터 하나씩 반영했어요.`,`Base national change (${signedPopulation(changes.basic)}) followed by each event above in order.`)}</p>`:''}
-  ${eventImpact(t,eventSites[t])}
+  ${eventImpact(t,(islands?isles.eventSites:eventSites)[t])}
   </div><footer class="round-footer"><p class="round-error" role="alert"></p>
   ${!solo&&!state.host&&state.needsConfirm?`<div class="round-teacher-wait" role="status"><strong>${L('선생님의 진행을 기다려 주세요','Waiting for your teacher')}</strong><span>${L('선생님이 확인하고 계속하기를 누르면 모두 함께 넘어가요.','The teacher will continue for everyone.')}</span></div>`:btn(L('확인하고 계속하기','Confirm & Continue'),'event-confirm','button primary full round-confirm')}</footer>`;
 }
@@ -462,7 +533,7 @@ function eventTicker(t){
  const turn=t-1;
  if(turn<0||state.briefing)return '';
  const events=localizedEvents(turn);
- return `<button type="button" class="event-ticker" data-do="event-open" title="${L('지난 사건 다시 보기','Review last events')}"><span class="ticker-label">${L(`지난 사건 · ${yearLabel(turn)}`,`Last events · ${yearLabel(turn)}`)}</span>${events.map(({icon,title})=>`<span class="ticker-item"><span aria-hidden="true">${icon}</span><span class="ticker-text">${esc(title)}</span></span>`).join('')}</button>`;
+ return `<button type="button" class="event-ticker" data-do="event-open" title="${L('지난 사건 다시 보기','Review last events')}"><span class="ticker-label">${L(`지난 사건 · ${yearLabel(turn)}`,`Last events · ${yearLabel(turn)}`)}</span>${events.map(({icon,title})=>`<span class="ticker-item"><span aria-hidden="true">${eventSymbol(icon)}</span><span class="ticker-text">${esc(title)}</span></span>`).join('')}</button>`;
 }
 function gameplay(){
  const t=state.turn;
@@ -477,12 +548,12 @@ function gameplay(){
  const stats=host
   ?`<span class="headline-stat class-average" title="${L('학생 탐험대의 평균 정착 인구','Average population per student team')}"><small>${L('반 평균','Class Avg.')}</small><strong>${number(sum(pop))}${isEn?'':'<small>명</small>'}</strong></span><span class="headline-stat"><small>${L('제출 완료','Submitted')}</small><strong data-submission-count>${ready}/${state.players.length}${isEn?'':'<small>팀</small>'}</strong></span>`
   :`<div class="headline-stat" role="group" aria-label="${L('정착 인구','Settled Population')}"><span class="stat-crest" aria-hidden="true">♛</span><small class="stat-country" title="${esc(country??L('내 나라','My Nation'))}">${esc(country??L('내 나라','My Nation'))}</small><strong>${number(sum(pop))}${isEn?'':'<small>명</small>'}</strong>${t>0?'<span class="difference '+(diff<0?'decline':'')+'">'+(diff>=0?'+':'')+number(diff)+'</span>':''}</div>`;
- return `<section class="immersion" aria-label="${L('아르카 대륙 게임 화면','Arka Continent Game Screen')}"><div class="map-workspace ${mapPanel?'has-panel':''}">
+ return `<section class="immersion" aria-label="${mapName()}"><div class="map-workspace ${mapPanel?'has-panel':''}">
   <header class="map-head">
    <div class="map-title">
     <span class="hud-emblem" aria-hidden="true">✧</span>
     <div class="map-title-copy">
-     <div class="map-title-row"><h1>${L('아르카 대륙','Continent of Arka')}</h1><span class="era-badge"><b aria-hidden="true">${eraRoman(t)}</b> ${chapterAt(t)}</span></div>
+     <div class="map-title-row"><h1>${mapName()}</h1><span class="era-badge"><b aria-hidden="true">${eraRoman(t)}</b> ${chapterAt(t)}</span></div>
      <div class="turn-kicker"><span>${L(`${t+1}/${ROUND_COUNT}턴`,`Turn ${t+1}/${ROUND_COUNT}`)}</span><span class="map-year" title="${L('역사 시대 연대','Historical Era Year')}">${yearLabel(t)}</span></div>
     </div>
    </div>
@@ -589,7 +660,7 @@ function end(){
  const firstPop=m?sum(m.history[0]??empty()):0;
  const finalPop=m?sum(m.pop):0;
  const growth=finalPop-firstPop;
- return `<header class="playhead result-head"><div><div class="turn-kicker">✦ ${L('아르카 대륙 탐험 완료','Arka Expedition Complete')}${country?' · '+esc(country):''}</div><h1>${L('사람들은 어디에 모였을까?','Where Did People Gather?')}</h1></div><div class="play-stats">${lastEvent()>=0?btn(L('마지막 사건','Final Event'),'event-open','button secondary'):''}${fullMode()?fullscreenButton():''}</div></header>
+ return `<header class="playhead result-head"><div><div class="turn-kicker">✦ ${mapName()+L(' 탐험 완료',' Expedition Complete')}${country?' · '+esc(country):''}</div><h1>${L('사람들은 어디에 모였을까?','Where Did People Gather?')}</h1></div><div class="play-stats">${lastEvent()>=0?btn(L('마지막 사건','Final Event'),'event-open','button secondary'):''}${fullMode()?fullscreenButton():''}</div></header>
  ${m?`<section class="result-metrics" aria-label="${L('탐험 결과 요약','Expedition Summary')}">
    <div><span>${L('첫 턴 정착 인구','Turn 1 Population')}</span><strong>${number(firstPop)}${isEn?'':'<small>명</small>'}</strong></div>
    <div class="metric-featured"><span>${L('최종 정착 인구','Final Population')}</span><strong>${number(finalPop)}${isEn?'':'<small>명</small>'}${growth!==0?`<em class="metric-delta ${growth<0?'loss':''}">${signedPopulation(growth)}</em>`:''}</strong></div>
@@ -651,6 +722,7 @@ async function saveResultImage(){
  await document.fonts?.ready;
  const last=m.history.length-1;
  const holder=document.createElement('div');
+ holder.dataset.report='';
  holder.style.cssText='position:fixed;left:-4000px;top:0;width:720px';
  holder.innerHTML=mapSurface(0,m.history[0]??empty(),empty(),false)+mapSurface(last,m.pop,empty(),false);
  document.body.append(holder);
@@ -668,7 +740,7 @@ async function saveResultImage(){
   ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
   const country=state.players.find(player=>player.id===m.id)?.name??L('우리 나라','My Nation');
   ctx.fillStyle='#d7bd82';ctx.font=`700 22px ${font}`;
-  ctx.fillText(L('정착지를 찾아라 · 아르카 대륙 탐험 기록','Find a Settlement · Arka Expedition Notes'),60,70);
+  ctx.fillText(mapName()+L(' · 탐험 기록',' · Expedition Notes'),60,70);
   ctx.fillStyle='#fff3d0';ctx.font=`800 46px ${font}`;
   ctx.fillText(L(`${country}의 탐험 기록`,`${country}’s Expedition`),60,128);
   ctx.fillStyle='#9fbdb5';ctx.font=`500 20px ${font}`;ctx.textAlign='right';
@@ -678,8 +750,7 @@ async function saveResultImage(){
    ctx.save();ctx.beginPath();ctx.roundRect(x,mapY,mapW,mapH,14);ctx.clip();
    ctx.fillStyle='#0a222e';ctx.fillRect(x,mapY,mapW,mapH);
    if(terrainImage)ctx.drawImage(terrainImage,x,mapY,mapW,mapH);
-   const layer=surfaces[index].querySelector('canvas[data-map]');
-   if(layer)ctx.drawImage(layer,x,mapY,mapW,mapH);
+   for(const layer of surfaces[index].querySelectorAll('canvas[data-map],canvas.structures'))ctx.drawImage(layer,x,mapY,mapW,mapH);
    ctx.restore();
    roundRect(ctx,x,mapY,mapW,mapH,14,null,'rgba(217,176,97,.55)');
    roundRect(ctx,x+16,mapY+16,340,44,10,'rgba(8,24,28,.82)');
@@ -709,7 +780,7 @@ async function saveResultImage(){
   link.href=URL.createObjectURL(blob);
   // ASCII file name: some browsers drop non-ASCII download names and save a file with no extension.
   const stamp=new Date().toISOString().slice(0,16).replace(/[-:]/g,'').replace('T','-');
-  link.download=`arka-expedition-${stamp}.png`;
+  link.download=`${islands?"isles":"arka"}-expedition-${stamp}.png`;
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(link.href),4000);
   note(L('결과 이미지를 저장했어요.','Image saved.'));
@@ -806,11 +877,11 @@ async function loadDisconnected(code){
 function askPlayer(practice=false,prefillCode=roomParam){
  stopRejoinPoll();
  const initialCode=practice?'':(prefillCode||'');
- dialog(L('새 대륙으로, 왕이시여','To the New Continent'),`<div class="player-brief">
-  <p>${L('<strong>당신은 한 나라의 왕입니다.</strong> 바다 건너 아르카 대륙이 발견되자 여러 나라가 정착지를 찾아 나섰어요. 우리 나라 국민을 어디로 이주시킬까요?','<strong>You lead a nation of explorers.</strong> Across the sea, the continent of Arka has been discovered. Where will you settle your people?')}</p>
+ dialog(L('새 땅으로, 왕이시여','To New Lands'),`<div class="player-brief">
+  <p>${L('<strong>당신은 한 나라의 왕입니다.</strong> 바다 건너 새로운 땅이 발견되자 여러 나라가 정착지를 찾아 나섰어요. 우리 나라 국민을 어디로 이주시킬까요?','<strong>You lead a nation of explorers.</strong> Across the sea, new land has been discovered. Where will you settle your people?')}</p>
  </div>
  <form id="${practice?'start-solo':'join'}" class="join-form">
-  ${practice?'':`<label class="field">${L('방 코드','Room Code')}<input name="room" value="${esc(initialCode)}" maxlength="6" required autocapitalize="characters" autocomplete="off" placeholder="${L('6자리 코드','6-letter code')}"></label>`}
+  ${practice?mapPicker():`<label class="field">${L('방 코드','Room Code')}<input name="room" value="${esc(initialCode)}" maxlength="6" required autocapitalize="characters" autocomplete="off" placeholder="${L('6자리 코드','6-letter code')}"></label>`}
   ${practice?'':`<section id="rejoin-panel" class="rejoin-panel" hidden></section>`}
   <div id="new-player-fields">
    <label class="field">${L('우리 나라 이름은','Nation Name')}<input name="name" maxlength="14" required autocomplete="off" placeholder="${L('예: 푸른강 왕국','e.g. Blue River')}"></label>
@@ -835,7 +906,7 @@ function askPlayer(practice=false,prefillCode=roomParam){
  }
 }
 function askCreate(){
- dialog(L('교실 방 열기','Create Classroom Room'),`<form id="create-room" class="join-form">
+ dialog(L('교실 방 열기','Create Classroom Room'),`<form id="create-room" class="join-form">${mapPicker()}
  <fieldset class="time-options"><legend>${L('한 턴 제한 시간','Time Limit per Turn')}</legend>
  ${TURN_SECONDS.map(seconds=>`<label><input type="radio" name="turnSeconds" value="${seconds}" ${seconds===DEFAULT_TURN_SECONDS?'checked':''}><span>${L(`${seconds/60}분`,`${seconds/60} min`)}</span></label>`).join('')}
  </fieldset>
@@ -870,6 +941,7 @@ function apply({revision,serverTime,...next}){
   liveRevision=revision;
  }
  if(serverTime)clockOffset=serverTime-Date.now();
+ if(!solo&&islands!==(next.mapId==='isles'))selectMap(next.mapId);
  const previous=state;
  const changed=previous?.turn!==next.turn;
  if(changed){
@@ -912,8 +984,8 @@ function enter(data){
  connectLive();
 }
 function startSolo(name){
- solo=true;session=null;selected=22;mapMode='terrain';mapPanel=wideMap.matches?'inspect':null;showGrid=false;review=ROUND_COUNT-1;reflection='';
- apply({code:L('연습','SOLO'),turn:0,host:false,me:{id:1,pop:empty(),history:[]},players:[{id:1,name,score:0,ready:false}]});
+ solo=true;session=null;mapMode='terrain';mapPanel=wideMap.matches?'inspect':null;showGrid=false;review=ROUND_COUNT-1;reflection='';
+ apply({mapId:islands?'isles':'arka',code:L('연습','SOLO'),turn:0,host:false,me:{id:1,pop:empty(),history:[]},players:[{id:1,name,score:0,ready:false}]});
 }
 async function submitPlacement(decision=null){
  const {turn,me}=state;
@@ -985,13 +1057,14 @@ modal.addEventListener('submit',async event=>{
  const form=event.target, data=new FormData(form), feedback=form.querySelector('#join-error');
  try{
   if(form.id==='create-room'){
-   enter(await api('create',{turnSeconds:Number(data.get('turnSeconds'))},null));
+   enter(await api('create',{mapId:data.get('mapId'),turnSeconds:Number(data.get('turnSeconds'))},null));
    return;
   }
   const name=String(data.get('name')).trim();
   if(!name||name.length>14||/[<>]/.test(name))throw new Error(L('나라 이름을 1~14자로 입력해 주세요.','Please enter a nation name (1–14 characters).'));
   if(form.id==='start-solo'){
    modal.close();
+   selectMap(data.get('mapId'));
    startSolo(name);
    return;
   }
@@ -1096,6 +1169,7 @@ document.addEventListener('click',async event=>{
    }
   }
   else if(action==='close')modal.close();
+  else if(action==='zoom-qr')dialog(L('학생 입장 QR 코드','Scan to join'),inviteQR(true));
   else if(action==='create')askCreate();
   else if(action==='copy')await copyText(inviteURL(),L('입장 링크를 복사했어요.','Join link copied.'));
   else if(action==='copy-code')await copyText(state.code,L('방 코드('+state.code+')를 복사했어요.','Room code ('+state.code+') copied.'));
