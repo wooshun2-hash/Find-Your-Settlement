@@ -1,5 +1,6 @@
 import {DurableObject} from 'cloudflare:workers';
 import {ROUND_COUNT} from './rules.mjs';
+import {reportPlayers,withRoomOpened} from './room-stats.mjs';
 import {currentRoom,d1Store,handler,member,OFFLINE_MS,roster,view} from './game.mjs';
 
 const protocol='settlement-v1';
@@ -22,7 +23,9 @@ export default {async fetch(request,env){
  if(!env.ROOMS)return handler(db)(request);
  if(url.pathname==='/api/create'){
   const response=await handler({...db,create:room=>db.create({...room,realtime:true}),revisions:true})(request);
-  return enableLive(response);
+  if(response.status!==201)return enableLive(response);
+  const {state}=await response.clone().json();
+  return enableLive(await withRoomOpened(response,request,env,'social-village',state.code));
  }
  const match=url.pathname.match(roomPath);
  if(!match)return handler(db)(request);
@@ -80,6 +83,11 @@ export class ClassroomRoom extends DurableObject {
       socket.serializeAttachment(null);
       this.close(socket,4000,'Departed');
      }
+    }
+    // Once a game is on, report the class size whenever it grows. Only the number leaves the room.
+    if(room.turn>=0&&room.players.length>(this.reportedPlayers??0)){
+     this.reportedPlayers=room.players.length;
+     ctx.waitUntil(reportPlayers(env,'social-village',room.code,room.players.length));
     }
     await this.publish(room,rev+1,expires,change.action==='submit'?change.key:null);
     return true;

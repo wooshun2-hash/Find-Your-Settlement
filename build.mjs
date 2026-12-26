@@ -31,5 +31,6 @@ await writeFile('dist/server/assets.mjs',program);
 await copyFile('isles.mjs','dist/server/isles.mjs');
 await copyFile('rules.mjs','dist/server/rules.mjs');
 await copyFile('server.mjs','dist/server/game.mjs');
+await copyFile('room-stats.mjs','dist/server/room-stats.mjs');
 await copyFile('worker.mjs','dist/server/index.js');
 
