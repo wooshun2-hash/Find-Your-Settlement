@@ -19,6 +19,8 @@
   "migrations": [
     {"tag": "v1", "new_sqlite_classes": ["ClassroomRoom"]}
   ],
+  // 방 집계 (chubbyedu-home/accounts, room-stats.mjs)
+  "services": [{"binding": "CHUBBY_AUTH", "service": "chubbyedu-accounts", "entrypoint": "AuthService"}],
   "d1_databases": [
     {
       "binding": "DB",
