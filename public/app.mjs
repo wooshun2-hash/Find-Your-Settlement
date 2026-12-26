@@ -926,13 +926,20 @@ function note(message){
  noticeLabel.textContent=message;
  noticeTimer=setTimeout(clearNotice,3500);
 }
+// 관리자가 잠근 도구면 계정 서버의 안내 창을 띄운다
+function showToolLock(lock){
+ const script=document.createElement('script');
+ script.src='https://auth.chubbyedu.com/lock.js';
+ script.onload=()=>window.chubbyLock?.(lock);
+ document.head.append(script);
+}
 async function api(path,body,key=session?.key){
  const headers={...(body?{'Content-Type':'application/json'}:{}),...(key?{Authorization:'Bearer '+key}:{}),...(isEn?{'X-Atlas-Lang':'en'}:{})};
  const res=await fetch('/api/'+path,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(12000)});
  const serverTime=res.headers.get('X-Atlas-Time');
  if(serverTime)clockOffset=Number(serverTime)-Date.now();
  const data=await res.json();
- if(!res.ok)throw Object.assign(new Error(data.error),{status:res.status});
+ if(!res.ok)throw Object.assign(new Error(data.error),{status:res.status,lock:data.lock});
  if(path==='create'||data.code||data.state)liveAvailable=res.headers.get('X-Atlas-Live')==='1';
  return data;
 }
@@ -1072,7 +1079,7 @@ modal.addEventListener('submit',async event=>{
   const code=String(data.get('room')).trim().toUpperCase();
   if(!/^[A-Z2-9]{6}$/.test(code))throw new Error(L('6자리 방 코드를 확인해 주세요.','Please check the 6-character room code.'));
   enter(await api(code+'/join',{name},null));
- }catch(error){feedback.textContent=error.message}finally{pending=false;flushLive()}
+ }catch(error){feedback.textContent=error.message;if(error.lock)showToolLock(error.lock)}finally{pending=false;flushLive()}
 });
 modal.addEventListener('close',()=>{
  if(modal.open)return;
