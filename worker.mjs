@@ -1,6 +1,7 @@
 import {DurableObject} from 'cloudflare:workers';
 import {ROUND_COUNT} from './rules.mjs';
 import {reportPlayers,withRoomOpened} from './room-stats.mjs';
+import {toolLock} from './tool-lock.mjs';
 import {currentRoom,d1Store,handler,member,OFFLINE_MS,roster,view} from './game.mjs';
 
 const protocol='settlement-v1';
@@ -22,6 +23,8 @@ export default {async fetch(request,env){
  const db=d1Store(env.DB);
  if(!env.ROOMS)return handler(db)(request);
  if(url.pathname==='/api/create'){
+  const lock=request.method==='POST'&&await toolLock(request,env,'social-village',request.headers.get('X-Atlas-Lang')==='en'?'en':'ko');
+  if(lock)return Response.json({error:lock.message,lock},{status:403,headers:{'Cache-Control':'no-store'}});
   const response=await handler({...db,create:room=>db.create({...room,realtime:true}),revisions:true})(request);
   if(response.status!==201)return enableLive(response);
   const {state}=await response.clone().json();
