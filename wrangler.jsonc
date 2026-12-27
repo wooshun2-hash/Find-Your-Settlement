@@ -11,8 +11,10 @@
   "assets": {
     "directory": "dist/public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/", "/en", "/en/"]
   },
+  // Deletes expired rooms (worker.mjs scheduled)
+  "triggers": {"crons": ["37 * * * *"]},
   "durable_objects": {
     "bindings": [{"name": "ROOMS", "class_name": "ClassroomRoom"}]
   },
