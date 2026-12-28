@@ -13,10 +13,26 @@ function enableLive(response){
  return response;
 }
 
-export default {async fetch(request,env){
+// Rooms stop opening 24 hours after they were made; the hourly run then deletes them.
+// Room and player totals stay in the account server's statistics (room-stats.mjs).
+const deleteExpired=(db,now)=>db.prepare('DELETE FROM rooms WHERE expires<=?').bind(now).run();
+
+// no-transform keeps Cloudflare from adding its visit counter to pages opened from a student link.
+function studentPage(response){
+ const headers=new Headers(response.headers);
+ headers.set('Cache-Control','public, max-age=0, must-revalidate, no-transform');
+ return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+}
+
+export default {async scheduled(event,env){
+ await deleteExpired(env.DB,event.scheduledTime);
+},async fetch(request,env){
  const url=new URL(request.url);
  if(!url.pathname.startsWith('/api/')){
-  if(env.ASSETS)return env.ASSETS.fetch(request);
+  if(env.ASSETS){
+   const response=await env.ASSETS.fetch(request);
+   return url.searchParams.has('room')?studentPage(response):response;
+  }
   const {assets}=await import('./assets.mjs');
   return handler(d1Store(env.DB),Date.now,assets)(request);
  }
